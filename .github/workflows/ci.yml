@@ -1,14 +1,26 @@
-name: Kinetic HUD CI & Vercel Verification
+name: Kinetic HUD CI & Dual Deployment
 
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: 'Select target(s) to verify and deploy'
+        required: true
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - backend
+          - frontend
 
 jobs:
-  build:
-    name: Verify Turbopack Build
+  frontend-build:
+    name: Verify Next.js TypeScript & Production Build
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.deploy_target == 'all' || github.event.inputs.deploy_target == 'frontend'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -23,6 +35,16 @@ jobs:
         working-directory: frontend
         run: npm install --include=optional
 
+      - name: TypeScript & Lint Checks
+        working-directory: frontend
+        run: |
+          ./node_modules/.bin/tsc --noEmit
+          npm run lint
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          MODAL_API_URL: ${{ secrets.MODAL_API_URL }}
+
       - name: Build Next.js Production Bundle
         working-directory: frontend
         run: |
@@ -34,4 +56,69 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          MODAL_API_URL: ${{ secrets.MODAL_API_URL }}
           NEXT_PUBLIC_MODAL_API_URL: ${{ secrets.NEXT_PUBLIC_MODAL_API_URL }}
+
+      - name: Trigger Optional Vercel Redeploy Hook (Manual Dispatch)
+        if: github.event_name == 'workflow_dispatch' && (github.event.inputs.deploy_target == 'all' || github.event.inputs.deploy_target == 'frontend')
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$VERCEL_DEPLOY_HOOK_URL" ]; then
+            curl -fsSL -X POST "$VERCEL_DEPLOY_HOOK_URL"
+            echo "Triggered Vercel deploy hook."
+          else
+            echo "VERCEL_DEPLOY_HOOK_URL secret is not set; skipping manual Vercel hook."
+          fi
+
+  backend-test-and-deploy:
+    name: Test & Deploy FastAPI Backend to Modal
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.deploy_target == 'all' || github.event.inputs.deploy_target == 'backend'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Backend Dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Verify Backend Imports & Smoke Tests
+        run: python backend/tests/test_smoke.py
+
+      - name: Check if backend/ changed
+        id: backend_changes
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          BEFORE="${{ github.event.before }}"
+          SHA="${{ github.sha }}"
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            if git rev-parse "${SHA}~1" >/dev/null 2>&1; then
+              CHANGED_FILES=$(git diff --name-only "${SHA}~1" "$SHA")
+            else
+              CHANGED_FILES=$(git ls-files backend/)
+            fi
+          else
+            CHANGED_FILES=$(git diff --name-only "$BEFORE" "$SHA" 2>/dev/null || git diff --name-only "${SHA}~1" "$SHA" 2>/dev/null || git ls-files backend/)
+          fi
+          echo "Changed files checked:"
+          echo "$CHANGED_FILES"
+          if echo "$CHANGED_FILES" | grep -q '^backend/'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy Backend to Modal
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.backend_changes.outputs.changed == 'true') || (github.event_name == 'workflow_dispatch' && (github.event.inputs.deploy_target == 'all' || github.event.inputs.deploy_target == 'backend'))
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_SECRET_NAME: ${{ secrets.MODAL_SECRET_NAME || 'kinetic-hud-secrets' }}
+        run: python -m modal deploy backend/app.py

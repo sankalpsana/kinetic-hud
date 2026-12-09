@@ -2,27 +2,24 @@
 
 import { useState, useEffect, useId } from 'react';
 import { useRouter } from 'next/navigation';
-import HUDHeader from '@/components/HUDHeader';
-import { supabase } from '@/lib/supabase';
-
-interface SoreSpot {
-  id: string;
-  label: string;
-  protected: boolean;
-}
+import HUDHeader from '@/components/layout/HUDHeader';
+import { api } from '@/lib/api';
+import { useSupabaseAuth } from '@/lib/auth';
 
 export default function ReadinessPage() {
   const router = useRouter();
   const timeSliderId = useId();
+  const { user, authLoading } = useSupabaseAuth(true);
 
+  const [plannerMode, setPlannerMode] = useState<'coach' | 'translate'>('coach');
   const [timeMinutes, setTimeMinutes] = useState<number>(45);
   const [energyScore, setEnergyScore] = useState<number>(4);
   const [sorenessText, setSorenessText] = useState<string>('');
   const [splitName, setSplitName] = useState<string>('Pull Day A');
+  const [customPlanText, setCustomPlanText] = useState<string>('');
   const [estimatedFinish, setEstimatedFinish] = useState<string>('--:--');
   const [lastSessionInfo, setLastSessionInfo] = useState<string | null>(null);
 
-  // Dynamic exercise count description
   const getExerciseCountBadge = (mins: number) => {
     if (mins <= 35) return '3–4 exercises (Express)';
     if (mins <= 50) return mins <= 45 ? '4–5 exercises (Standard)' : '5 exercises';
@@ -40,17 +37,20 @@ export default function ReadinessPage() {
     });
   };
 
-  // Fetch last completed session from Supabase to auto-suggest next split
+  // Warm up Modal backend + fetch last session cleanly via FastAPI proxy
   useEffect(() => {
-    async function fetchLastSession() {
-      try {
-        const { data } = await supabase
-          .from('workout_sessions')
-          .select('split_type, split_name, created_at')
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
+    api.health();
+  }, []);
 
+  useEffect(() => {
+    if (authLoading || !user) return;
+
+    let mounted = true;
+    api
+      .getSessions(1, 0)
+      .then((res) => {
+        if (!mounted || !res.sessions?.length) return;
+        const latest = res.sessions[0];
         const CYCLE = ['PULL_A', 'PUSH_A', 'LEGS_A', 'PULL_B', 'PUSH_B', 'LEGS_B'] as const;
         const SPLIT_LABEL_MAP: Record<string, string> = {
           PULL_A: 'Pull Day A',
@@ -60,32 +60,36 @@ export default function ReadinessPage() {
           PUSH_B: 'Push Day B',
           LEGS_B: 'Legs Day B',
         };
-
-        if (data?.split_type) {
-          const lastType = data.split_type.toUpperCase();
-          const idx = CYCLE.indexOf(lastType as typeof CYCLE[number]);
+        if (latest.split_type) {
+          const lastType = latest.split_type.toUpperCase();
+          const idx = CYCLE.indexOf(lastType as (typeof CYCLE)[number]);
           const nextType = idx !== -1 ? CYCLE[(idx + 1) % CYCLE.length] : 'PULL_A';
           const nextLabel = SPLIT_LABEL_MAP[nextType] || 'Pull Day A';
-
           setSplitName(nextLabel);
-          setLastSessionInfo(`Last logged: ${data.split_name || lastType} • Rotation suggests ${nextLabel}`);
+          setLastSessionInfo(`Last logged: ${latest.split_name || lastType} • Rotation suggests ${nextLabel}`);
         }
-      } catch (e) {
-        console.warn('Could not read last session from Supabase:', e);
-      }
-    }
-    fetchLastSession();
-  }, []);
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
+  }, [authLoading, user]);
 
   useEffect(() => {
-    const d = new Date();
-    d.setMinutes(d.getMinutes() + timeMinutes);
-    setEstimatedFinish(
-      d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
-    );
+    const updateClock = () => {
+      const d = new Date();
+      d.setMinutes(d.getMinutes() + timeMinutes);
+      setEstimatedFinish(d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }));
+    };
+    const raf = requestAnimationFrame(updateClock);
+    const timer = setInterval(updateClock, 60000);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearInterval(timer);
+    };
   }, [timeMinutes]);
 
-  // Energy feedback text
   const getEnergyFeedback = () => {
     switch (energyScore) {
       case 1:
@@ -103,37 +107,50 @@ export default function ReadinessPage() {
     }
   };
 
-  // Dynamic preview text
   const getAdjustmentPreview = () => {
     const list: string[] = [];
     const textLower = sorenessText.toLowerCase();
 
-    if (textLower.includes('back') || textLower.includes('spine') || textLower.includes('deadlift') || textLower.includes('lumbar')) {
+    if (['back', 'spine', 'deadlift', 'lumbar'].some((k) => textLower.includes(k))) {
       list.push('Spinal axial load swapped for chest-supported / machine variations');
     }
-    if (textLower.includes('shoulder') || textLower.includes('rotator') || textLower.includes('click') || textLower.includes('front delt')) {
-      list.push('Wide overhead pressing substituted for scapular plane neutral dumbbell / cable movements');
+    if (['shoulder', 'rotator', 'click', 'front delt'].some((k) => textLower.includes(k))) {
+      list.push('Overhead pressing substituted for scapular-plane neutral movements');
     }
-    if (textLower.includes('knee') || textLower.includes('patella') || textLower.includes('squat')) {
-      list.push('Quad knee-shearing deep squats swapped for high-footplate leg press');
+    if (['knee', 'patella', 'squat'].some((k) => textLower.includes(k))) {
+      list.push('Knee-shearing deep squats swapped for joint-friendly alternatives');
     }
-    if (textLower.includes('elbow') || textLower.includes('tricep') || textLower.includes('bicep')) {
+    if (['elbow', 'tricep', 'bicep'].some((k) => textLower.includes(k))) {
       list.push('Joint-sparing cable variations with lengthened resistance profile active');
     }
 
     if (timeMinutes <= 35) {
       list.push('Express protocol: 3–4 movements with 2 hard working sets');
     } else if (timeMinutes >= 75) {
-      list.push('Full 6–7 exercise Nippard hypertrophy protocol with specialized isolation finishers');
+      list.push('Full 6–7 exercise protocol tailored to your profile & active gym gear');
     }
 
     if (list.length === 0) {
-      return `Targeting ${getExerciseCountBadge(timeMinutes)} across ${splitName}. Standard scientific hypertrophy volume ready.`;
+      return `Coach AI targeting ${getExerciseCountBadge(timeMinutes)} across ${splitName} using your profile biometrics & gym gear.`;
     }
     return list.join(' • ');
   };
 
-  const handleStartWorkout = () => {
+  const handleLaunchWorkout = () => {
+    if (plannerMode === 'translate') {
+      if (!customPlanText.trim()) return;
+      sessionStorage.setItem('custom_plan_translate', customPlanText.trim());
+      const params = new URLSearchParams({
+        mode: 'translate',
+        time: timeMinutes.toString(),
+        energy: energyScore.toString(),
+        soreness_text: sorenessText.trim(),
+      });
+      router.push(`/workout?${params.toString()}`);
+      return;
+    }
+
+    sessionStorage.removeItem('custom_plan_translate');
     const params = new URLSearchParams({
       time: timeMinutes.toString(),
       energy: energyScore.toString(),
@@ -148,175 +165,219 @@ export default function ReadinessPage() {
       <HUDHeader title="Readiness" />
 
       <main className="flex flex-col relative w-full pt-16 pb-28 px-4 max-w-lg mx-auto">
-        <div className="flex flex-col w-full space-y-5">
-          {/* Header Section */}
-          <section className="flex flex-col space-y-1 pt-1">
-            <div className="inline-flex items-center gap-2 self-start px-2 py-0.5 rounded-full bg-[#262a34] text-[#4edea3] border border-[#3c4a42]/40">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3] animate-pulse"></span>
-              <span className="font-metric text-[10px] tracking-wider uppercase font-semibold">
-                Pre-Lift Protocol
-              </span>
-            </div>
-            <h1 className="font-headline text-[28px] font-bold tracking-tight text-[#dfe2ef]">
-              Daily Check-in
-            </h1>
-            <p className="font-body text-[14px] text-[#bbcabf]">
-              Quick 10-second check to auto-regulate today&apos;s workout
-            </p>
-            {lastSessionInfo && (
-              <div className="flex items-center gap-2 mt-1 px-3 py-1.5 rounded-lg bg-[#181b25] border border-[#3c4a42]/40 text-[#4edea3] font-metric text-xs">
-                <span className="material-symbols-outlined text-[16px]">sync_alt</span>
-                <span>{lastSessionInfo}</span>
+        {authLoading ? (
+          <div className="py-20 flex flex-col items-center gap-3">
+            <span className="animate-spin material-symbols-outlined text-[#4edea3] text-[32px]">
+              progress_activity
+            </span>
+          </div>
+        ) : (
+          <div className="flex flex-col w-full space-y-5">
+            <section className="flex flex-col space-y-1 pt-1">
+              <div className="inline-flex items-center gap-2 self-start px-2 py-0.5 rounded-full bg-[#262a34] text-[#4edea3] border border-[#3c4a42]/40">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3] animate-pulse"></span>
+                <span className="font-metric text-[10px] tracking-wider uppercase font-semibold">
+                  Pre-Lift Protocol
+                </span>
               </div>
-            )}
-          </section>
+              <h1 className="font-headline text-[28px] font-bold tracking-tight text-[#dfe2ef]">
+                Daily Check-in
+              </h1>
+              <p className="font-body text-[14px] text-[#bbcabf]">
+                Personalized Coach AI check-in or paste your own routine for visual translation
+              </p>
+              {lastSessionInfo && (
+                <div className="flex items-center gap-2 mt-1 px-3 py-1.5 rounded-lg bg-[#181b25] border border-[#3c4a42]/40 text-[#4edea3] font-metric text-xs">
+                  <span className="material-symbols-outlined text-[16px]">sync_alt</span>
+                  <span>{lastSessionInfo}</span>
+                </div>
+              )}
+            </section>
 
-          {/* Split Selector Pill */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-            {['Pull Day A', 'Push Day A', 'Legs Day A', 'Pull Day B', 'Push Day B', 'Legs Day B'].map((split) => (
+            {/* Mode Switcher: Personalized Coach vs Paste Custom Plan */}
+            <div className="grid grid-cols-2 gap-1 p-1 bg-[#141824] border border-[#242b3d] rounded-2xl">
               <button
-                key={split}
-                onClick={() => setSplitName(split)}
                 type="button"
-                className={`px-3 py-1.5 rounded-lg text-xs font-metric font-semibold whitespace-nowrap transition-all ${
-                  splitName === split
-                    ? 'bg-[#4edea3] text-[#003824] shadow-md'
-                    : 'bg-[#181b25] text-[#86948a] hover:text-[#dfe2ef] border border-[#1F2937]'
+                onClick={() => setPlannerMode('coach')}
+                className={`py-2.5 rounded-xl font-headline text-xs font-bold uppercase flex items-center justify-center gap-1.5 transition-all ${
+                  plannerMode === 'coach' ? 'bg-[#4edea3] text-[#003824]' : 'text-[#86948a] hover:text-[#dfe2ef]'
                 }`}
               >
-                {split}
+                <span className="material-symbols-outlined text-[17px]">psychology</span>
+                <span>Gemini Coach AI</span>
               </button>
-            ))}
-          </div>
-
-          {/* Section 1: Available Time Selector */}
-          <section className="flex flex-col space-y-3 bg-[#181b25] p-4 rounded-xl border border-[#1F2937] shadow-md">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#4edea3] text-[20px]">schedule</span>
-                <h2 className="font-headline text-[16px] text-[#dfe2ef] font-semibold">
-                  How much time do you have?
-                </h2>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded font-metric text-[11px] bg-[#262a34] text-[#4edea3] border border-[#3c4a42]/60 font-semibold">
-                  {getExerciseCountBadge(timeMinutes)}
-                </span>
-                <span className="px-2.5 py-0.5 rounded font-metric text-xs bg-[#4edea3] text-[#003824] font-bold">
-                  {timeMinutes} MIN
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setPlannerMode('translate')}
+                className={`py-2.5 rounded-xl font-headline text-xs font-bold uppercase flex items-center justify-center gap-1.5 transition-all ${
+                  plannerMode === 'translate' ? 'bg-[#4edea3] text-[#003824]' : 'text-[#86948a] hover:text-[#dfe2ef]'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[17px]">text_snippet</span>
+                <span>Paste Custom Plan</span>
+              </button>
             </div>
 
-            {/* Time Preset Cards Grid */}
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              {[
-                { time: 30, tag: 'Quick Burn' },
-                { time: 45, tag: 'Standard Fit' },
-                { time: 60, tag: 'Full Routine' },
-                { time: 75, tag: 'High Volume' },
-              ].map((card) => {
-                const isActive = timeMinutes === card.time;
-                return (
-                  <button
-                    key={card.time}
-                    type="button"
-                    onClick={() => setTimeMinutes(card.time)}
-                    className={`flex flex-col p-3 rounded-lg text-left transition-all border ${
-                      isActive
-                        ? 'bg-[#10b981] text-[#00422b] border-[#4edea3] shadow-md font-bold'
-                        : 'bg-[#1c1f29] hover:bg-[#262a34] text-[#dfe2ef] border-[#1F2937]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <span className="font-metric text-[20px] font-bold">
-                        {card.time === 75 ? '75+' : card.time}
+            {plannerMode === 'translate' ? (
+              <section className="flex flex-col space-y-3 bg-[#181b25] p-4 rounded-xl border border-[#1F2937] shadow-md">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[#4edea3] text-[20px]">translate</span>
+                  <h2 className="font-headline text-[16px] text-[#dfe2ef] font-semibold">
+                    Paste or Write Workout Plan
+                  </h2>
+                </div>
+                <p className="font-body text-[12px] text-[#bbcabf]">
+                  Enter any text workout plan. Match-or-Create converts each movement into verified visual HUD cards with weights, tempo, and Vision-matched GIFs.
+                </p>
+                <textarea
+                  rows={6}
+                  value={customPlanText}
+                  onChange={(e) => setCustomPlanText(e.target.value)}
+                  placeholder={`Example:\nPendulum Squat - 3x8-10\nSeated Leg Curl - 3x10-12\nDumbbell Romanian Deadlift - 3x8\nSeated Calf Raise - 3x12-15\nCable Kneeling Crunch - 3x12`}
+                  className="w-full bg-[#0f131c] border border-[#2b3548] focus:border-[#4edea3] rounded-xl p-3 text-sm text-[#dfe2ef] placeholder-[#656f7d] font-body resize-none outline-none"
+                />
+              </section>
+            ) : (
+              <>
+                {/* Split Selector */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                  {['Pull Day A', 'Push Day A', 'Legs Day A', 'Pull Day B', 'Push Day B', 'Legs Day B'].map(
+                    (split) => (
+                      <button
+                        key={split}
+                        onClick={() => setSplitName(split)}
+                        type="button"
+                        className={`px-3 py-1.5 rounded-lg text-xs font-metric font-semibold whitespace-nowrap transition-all ${
+                          splitName === split
+                            ? 'bg-[#4edea3] text-[#003824] shadow-md'
+                            : 'bg-[#181b25] text-[#86948a] hover:text-[#dfe2ef] border border-[#1F2937]'
+                        }`}
+                      >
+                        {split}
+                      </button>
+                    )
+                  )}
+                </div>
+
+                {/* Available Time Selector */}
+                <section className="flex flex-col space-y-3 bg-[#181b25] p-4 rounded-xl border border-[#1F2937] shadow-md">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-[#4edea3] text-[20px]">schedule</span>
+                      <h2 className="font-headline text-[16px] text-[#dfe2ef] font-semibold">
+                        How much time do you have?
+                      </h2>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded font-metric text-[11px] bg-[#262a34] text-[#4edea3] border border-[#3c4a42]/60 font-semibold">
+                        {getExerciseCountBadge(timeMinutes)}
                       </span>
-                      <span className="font-metric text-[11px] opacity-80 uppercase tracking-wider">
-                        MIN
+                      <span className="px-2.5 py-0.5 rounded font-metric text-xs bg-[#4edea3] text-[#003824] font-bold">
+                        {timeMinutes} MIN
                       </span>
                     </div>
-                    <span className="font-body text-[12px] opacity-90 mt-0.5">
-                      {card.tag}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                  </div>
 
-            {/* Slider Control */}
-            <div className="pt-2 px-1 flex flex-col space-y-1.5">
-              <input
-                id={timeSliderId}
-                type="range"
-                min="30"
-                max="90"
-                step="15"
-                value={timeMinutes}
-                onChange={(e) => setTimeMinutes(Number(e.target.value))}
-                aria-label="Workout duration slider"
-                className="w-full h-1.5 bg-[#31353f] rounded-lg appearance-none cursor-pointer accent-[#4edea3]"
-              />
-              <div className="flex justify-between items-center text-[#86948a] font-metric text-[10px] tracking-wider uppercase">
-                <span>30m Express (3–4 ex)</span>
-                <span>60m Complete (5–6 ex)</span>
-                <span>75m+ Nippard Hypertrophy (6–7 ex)</span>
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    {[
+                      { time: 30, tag: 'Quick Burn' },
+                      { time: 45, tag: 'Standard Fit' },
+                      { time: 60, tag: 'Full Routine' },
+                      { time: 75, tag: 'High Volume' },
+                    ].map((card) => {
+                      const isActive = timeMinutes === card.time;
+                      return (
+                        <button
+                          key={card.time}
+                          type="button"
+                          onClick={() => setTimeMinutes(card.time)}
+                          className={`flex flex-col p-3 rounded-lg text-left transition-all border ${
+                            isActive
+                              ? 'bg-[#10b981] text-[#00422b] border-[#4edea3] shadow-md font-bold'
+                              : 'bg-[#1c1f29] hover:bg-[#262a34] text-[#dfe2ef] border-[#1F2937]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between w-full">
+                            <span className="font-metric text-[20px] font-bold">
+                              {card.time === 75 ? '75+' : card.time}
+                            </span>
+                            <span className="font-metric text-[11px] opacity-80 uppercase tracking-wider">
+                              MIN
+                            </span>
+                          </div>
+                          <span className="font-body text-[12px] opacity-90 mt-0.5">{card.tag}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-2 px-1 flex flex-col space-y-1.5">
+                    <input
+                      id={timeSliderId}
+                      type="range"
+                      min="30"
+                      max="90"
+                      step="15"
+                      value={timeMinutes}
+                      onChange={(e) => setTimeMinutes(Number(e.target.value))}
+                      aria-label="Workout duration slider"
+                      className="w-full h-1.5 bg-[#31353f] rounded-lg appearance-none cursor-pointer accent-[#4edea3]"
+                    />
+                    <div className="flex justify-between items-center text-[#86948a] font-metric text-[10px] tracking-wider uppercase">
+                      <span>30m Express</span>
+                      <span>60m Complete</span>
+                      <span>75m+ Full Volume</span>
+                    </div>
+                  </div>
+                </section>
+              </>
+            )}
+
+            {/* Energy Level */}
+            <section className="flex flex-col space-y-3 bg-[#181b25] p-4 rounded-xl border border-[#1F2937] shadow-md">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[#ffb95f] text-[20px]">bolt</span>
+                  <h2 className="font-headline text-[16px] text-[#dfe2ef] font-semibold">Energy Level</h2>
+                </div>
+                <span className="font-metric text-[11px] text-[#86948a] tracking-wider">RATING 1–5</span>
               </div>
-            </div>
-          </section>
 
-          {/* Section 2: Energy Level */}
-          <section className="flex flex-col space-y-3 bg-[#181b25] p-4 rounded-xl border border-[#1F2937] shadow-md">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#ffb95f] text-[20px]">bolt</span>
-                <h2 className="font-headline text-[16px] text-[#dfe2ef] font-semibold">
-                  Energy Level
-                </h2>
+              <div className="grid grid-cols-5 gap-1.5">
+                {[
+                  { score: 1, label: 'Low' },
+                  { score: 2, label: 'Fair' },
+                  { score: 3, label: 'Good' },
+                  { score: 4, label: 'High' },
+                  { score: 5, label: 'Peak' },
+                ].map((item) => {
+                  const isActive = energyScore === item.score;
+                  return (
+                    <button
+                      key={item.score}
+                      type="button"
+                      onClick={() => setEnergyScore(item.score)}
+                      className={`flex flex-col items-center justify-center py-3 rounded-lg transition-all border ${
+                        isActive
+                          ? 'bg-[#10b981] text-[#00422b] border-[#4edea3] shadow-md font-bold'
+                          : 'bg-[#1c1f29] hover:bg-[#262a34] text-[#dfe2ef] border-[#1F2937]'
+                      }`}
+                    >
+                      <span className="font-metric text-[20px] font-bold">{item.score}</span>
+                      <span className="font-metric text-[10px] mt-0.5">{item.label}</span>
+                    </button>
+                  );
+                })}
               </div>
-              <span className="font-metric text-[11px] text-[#86948a] tracking-wider">RATING 1–5</span>
-            </div>
 
-            {/* 5 Tap Targets */}
-            <div className="grid grid-cols-5 gap-1.5">
-              {[
-                { score: 1, label: 'Low' },
-                { score: 2, label: 'Fair' },
-                { score: 3, label: 'Good' },
-                { score: 4, label: 'High' },
-                { score: 5, label: 'Peak' },
-              ].map((item) => {
-                const isActive = energyScore === item.score;
-                return (
-                  <button
-                    key={item.score}
-                    type="button"
-                    onClick={() => setEnergyScore(item.score)}
-                    className={`flex flex-col items-center justify-center py-3 rounded-lg transition-all border ${
-                      isActive
-                        ? 'bg-[#10b981] text-[#00422b] border-[#4edea3] shadow-md font-bold'
-                        : 'bg-[#1c1f29] hover:bg-[#262a34] text-[#dfe2ef] border-[#1F2937]'
-                    }`}
-                  >
-                    <span className="font-metric text-[20px] font-bold">{item.score}</span>
-                    <span className="font-metric text-[10px] mt-0.5">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+              <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#1c1f29] border border-[#1F2937]">
+                <span className="material-symbols-outlined text-[#4edea3] text-[18px]">verified</span>
+                <span className="font-body text-[13px] text-[#dfe2ef] font-medium">{getEnergyFeedback()}</span>
+              </div>
+            </section>
 
-            {/* Dynamic Feedback Chip */}
-            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#1c1f29] border border-[#1F2937]">
-              <span className="material-symbols-outlined text-[#4edea3] text-[18px]">verified</span>
-              <span className="font-body text-[13px] text-[#dfe2ef] font-medium">
-                {getEnergyFeedback()}
-              </span>
-            </div>
-          </section>
-
-          {/* Section 3: Natural Language Soreness & Problem Areas */}
-          <section className="flex flex-col space-y-3 bg-[#181b25] p-4 rounded-xl border border-[#1F2937] shadow-md">
-            <div className="flex flex-col space-y-0.5">
+            {/* Soreness Input */}
+            <section className="flex flex-col space-y-3 bg-[#181b25] p-4 rounded-xl border border-[#1F2937] shadow-md">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="material-symbols-outlined text-[#ffb95f] text-[20px]">healing</span>
@@ -330,26 +391,20 @@ export default function ReadinessPage() {
                   </span>
                 )}
               </div>
-              <p className="font-body text-[13px] text-[#bbcabf]">
-                Describe any tight joints or strains; AI will adapt movements in real-time
-              </p>
-            </div>
 
-            {/* Natural Language Soreness Input */}
-            <div className="flex flex-col space-y-2">
               <div className="relative">
                 <textarea
                   value={sorenessText}
                   onChange={(e) => setSorenessText(e.target.value)}
                   placeholder="e.g., Lower back tight from deadlifts, right shoulder clicks on overhead press"
-                  rows={3}
-                  className="w-full bg-[#1c1f29] border border-[#1F2937] focus:border-[#4edea3] focus:ring-1 focus:ring-[#4edea3] rounded-lg p-3 text-[13px] text-[#dfe2ef] placeholder-[#86948a] font-body resize-none transition-all outline-none"
+                  rows={2}
+                  className="w-full bg-[#1c1f29] border border-[#1F2937] focus:border-[#4edea3] rounded-lg p-3 text-[13px] text-[#dfe2ef] placeholder-[#86948a] font-body resize-none outline-none"
                 />
                 {sorenessText && (
                   <button
                     type="button"
                     onClick={() => setSorenessText('')}
-                    className="absolute top-2 right-2 text-[#86948a] hover:text-[#dfe2ef] p-1 rounded-md"
+                    className="absolute top-2 right-2 text-[#86948a] hover:text-[#dfe2ef] p-1"
                     title="Clear text"
                   >
                     <span className="material-symbols-outlined text-[16px]">close</span>
@@ -357,67 +412,63 @@ export default function ReadinessPage() {
                 )}
               </div>
 
-              {/* One-tap Quick Tag Shortcuts */}
-              <div className="flex flex-col space-y-1.5 pt-1">
-                <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
-                  Quick-Add Soreness Tags
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    '+ Lower Back',
-                    '+ Right Shoulder',
-                    '+ Knees / Patella',
-                    '+ Elbows',
-                    '+ Biceps Tendon',
-                    '+ Tight Hamstrings',
-                    '+ Groin / Adductors',
-                  ].map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => appendQuickTag(tag)}
-                      className="px-2.5 py-1 rounded-full text-xs font-metric font-medium bg-[#262a34] hover:bg-[#31353f] text-[#4edea3] border border-[#3c4a42]/60 active:scale-95 transition-all"
-                    >
-                      {tag}
-                    </button>
-                  ))}
-                </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  '+ Lower Back',
+                  '+ Right Shoulder',
+                  '+ Knees / Patella',
+                  '+ Elbows',
+                  '+ Biceps Tendon',
+                  '+ Tight Hamstrings',
+                  '+ Groin / Adductors',
+                ].map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => appendQuickTag(tag)}
+                    className="px-2.5 py-1 rounded-full text-xs font-metric font-medium bg-[#262a34] hover:bg-[#31353f] text-[#4edea3] border border-[#3c4a42]/60 active:scale-95 transition-all"
+                  >
+                    {tag}
+                  </button>
+                ))}
               </div>
-            </div>
-          </section>
+            </section>
 
-          {/* Dynamic Adjustment Callout Preview */}
-          <section className="flex flex-col p-3.5 rounded-xl bg-[#262a34]/70 border border-[#ffb95f]/30 space-y-2">
-            <div className="flex items-center gap-2 text-[#ffb95f]">
-              <span className="material-symbols-outlined text-[18px]">tune</span>
-              <span className="font-metric text-[11px] font-bold uppercase tracking-wider">
-                Live Auto-Regulation Preview
-              </span>
-            </div>
-            <p className="font-body text-[13px] text-[#dfe2ef] leading-relaxed">
-              {getAdjustmentPreview()}
-            </p>
-          </section>
+            {/* Preview Callout */}
+            <section className="flex flex-col p-3.5 rounded-xl bg-[#262a34]/70 border border-[#ffb95f]/30 space-y-1.5">
+              <div className="flex items-center gap-2 text-[#ffb95f]">
+                <span className="material-symbols-outlined text-[18px]">tune</span>
+                <span className="font-metric text-[11px] font-bold uppercase tracking-wider">
+                  Live Auto-Regulation Preview
+                </span>
+              </div>
+              <p className="font-body text-[13px] text-[#dfe2ef] leading-relaxed">{getAdjustmentPreview()}</p>
+            </section>
 
-          {/* Section 4: Primary Launch CTA */}
-          <section className="flex flex-col space-y-2 pt-2">
-            <button
-              type="button"
-              onClick={handleStartWorkout}
-              className="w-full min-h-[54px] py-3.5 px-4 rounded-xl bg-[#4edea3] hover:bg-[#10b981] text-[#003824] font-headline text-[17px] font-bold flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] transition-all cursor-pointer"
-            >
-              <span>Start Workout • {timeMinutes} Mins</span>
-              <span className="material-symbols-outlined text-[20px]">arrow_forward</span>
-            </button>
-            <div className="flex items-center justify-center gap-1.5 text-[#86948a] font-metric text-[11px]">
-              <span className="material-symbols-outlined text-[14px]">history_toggle_off</span>
-              <span>
-                Estimated Finish:{' '}
-                <strong className="text-[#dfe2ef] font-semibold">{estimatedFinish}</strong>
-              </span>
-            </div>
-          </section>
-        </div>
+            {/* Primary CTA */}
+            <section className="flex flex-col space-y-2 pt-2">
+              <button
+                type="button"
+                onClick={handleLaunchWorkout}
+                disabled={plannerMode === 'translate' && !customPlanText.trim()}
+                className="w-full min-h-[54px] py-3.5 px-4 rounded-xl bg-[#4edea3] hover:bg-[#10b981] text-[#003824] font-headline text-[17px] font-bold flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50"
+              >
+                <span>
+                  {plannerMode === 'translate'
+                    ? 'Translate Plan to Visual HUD'
+                    : `Start Workout • ${timeMinutes} Mins`}
+                </span>
+                <span className="material-symbols-outlined text-[20px]">arrow_forward</span>
+              </button>
+              <div className="flex items-center justify-center gap-1.5 text-[#86948a] font-metric text-[11px]">
+                <span className="material-symbols-outlined text-[14px]">history_toggle_off</span>
+                <span>
+                  Estimated Finish: <strong className="text-[#dfe2ef] font-semibold">{estimatedFinish}</strong>
+                </span>
+              </div>
+            </section>
+          </div>
+        )}
       </main>
     </>
   );

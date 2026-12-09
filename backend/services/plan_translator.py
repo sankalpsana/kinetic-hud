@@ -1,0 +1,524 @@
+"""Multi-exercise plan parser and parallelized Match-or-Create translation pipeline."""
+
+import asyncio
+import json
+from typing import Any, Dict, List, Optional, Tuple
+from supabase import Client
+
+from config import GEMINI_MODEL, get_gemini_client, has_gemini_key
+from schemas.routine import PrescribedExercise, RoutineGenerateResponse
+from services.visual_matcher import find_top_candidate_gifs, score_gifs_with_gemini_vision
+
+VALID_SPLITS = {"PUSH", "PULL", "LEGS"}
+VALID_ROTATIONS = {"A", "B"}
+VALID_PROFILES = {"lengthened", "shortened", "even"}
+VALID_TIERS = {"S", "A", "B", "C"}
+
+
+def _safe_choice(val: Any, allowed: set[str], default: str) -> str:
+    s = str(val or "").strip()
+    return s if s in allowed else default
+
+
+async def _load_catalog_and_aliases(supabase: Client) -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+    def _fetch():
+        ex_rows = supabase.table("exercises").select("*").execute().data or []
+        al_rows = supabase.table("exercise_aliases").select("alias_name, canonical_id").execute().data or []
+        return ex_rows, al_rows
+
+    ex_rows, al_rows = await asyncio.to_thread(_fetch)
+    ex_by_id = {str(e["id"]): e for e in ex_rows}
+    alias_map: Dict[str, Dict[str, Any]] = {}
+    for row in al_rows:
+        aid = str(row.get("canonical_id") or "")
+        aname = str(row.get("alias_name") or "").strip().lower()
+        if aname and aid in ex_by_id:
+            alias_map[aname] = ex_by_id[aid]
+    for e in ex_rows:
+        alias_map[e["canonical_name"].strip().lower()] = e
+    return ex_rows, alias_map
+
+
+async def _semantic_match_candidate(
+    query: str,
+    equipment_hint: str,
+    all_exercises: List[Dict[str, Any]],
+    available_equipment_tags: Optional[set[str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Confidence-gated (>= 0.8) semantic match + compatible equipment check."""
+    if not all_exercises or not has_gemini_key():
+        return None
+
+    compact_candidates = [
+        {
+            "name": e["canonical_name"],
+            "muscle": e.get("primary_muscle", ""),
+            "equipment_tag": e.get("equipment_tag", ""),
+        }
+        for e in all_exercises
+    ]
+    prompt = f"""You are a biomechanical gym exercise mediator.
+Target movement requested: "{query}" (equipment context: "{equipment_hint or 'any'}")
+Available canonical exercises:
+{json.dumps(compact_candidates, indent=2)}
+
+Rules:
+- Only return a match if it is biomechanically the SAME movement pattern and compatible equipment (confidence >= 0.8).
+- Do NOT force an inaccurate fallback match (e.g., do not match "Pendulum Squat" to "Chest-Supported Row" or "Bulgarian Split Squat" if they are distinct movements).
+- If no exercise matches with >= 0.8 confidence, set "matched_name" to null and confidence below 0.8.
+
+Return strict JSON:
+{{"matched_name": "<exact canonical name or null>", "confidence": <float 0..1>, "reasoning": "<brief>"}}"""
+
+    try:
+        client = get_gemini_client()
+
+        def _call():
+            return client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=prompt,
+                config={"response_mime_type": "application/json"},
+            )
+
+        resp = await asyncio.to_thread(_call)
+        parsed = json.loads(resp.text)
+        confidence = float(parsed.get("confidence", 0.0) or 0.0)
+        matched_name = parsed.get("matched_name")
+
+        if confidence < 0.8 or not matched_name:
+            return None
+
+        matched_ex = next(
+            (e for e in all_exercises if e["canonical_name"].strip().lower() == str(matched_name).strip().lower()),
+            None,
+        )
+        if not matched_ex:
+            return None
+
+        if available_equipment_tags:
+            eq_tag = str(matched_ex.get("equipment_tag") or "").lower()
+            allowed = {t.lower() for t in available_equipment_tags} | {"bodyweight", "machine"}
+            if eq_tag and eq_tag not in allowed:
+                return None
+
+        return matched_ex
+    except Exception as exc:
+        print(f"Semantic match check note for '{query}': {exc}")
+        return None
+
+
+async def _synthesize_exercise_metadata(
+    query: str,
+    primary_muscle_hint: str = "",
+    equipment_hint: str = "",
+    split_hint: str = "PULL",
+    rotation_hint: str = "A",
+) -> Dict[str, Any]:
+    """Generate canonical biomechanical fields for an unseen movement using Gemini."""
+    title_name = query.strip().title()
+    default_meta = {
+        "canonical_name": title_name,
+        "primary_muscle": primary_muscle_hint or "Prime Movers",
+        "movement_pattern": "Hypertrophy Movement",
+        "equipment_tag": equipment_hint or "machine",
+        "primary_split": _safe_choice(split_hint.upper(), VALID_SPLITS, "PULL"),
+        "split_rotation": _safe_choice(rotation_hint.upper(), VALID_ROTATIONS, "A"),
+        "target_division": (primary_muscle_hint or "general_hypertrophy").lower().replace(" ", "_"),
+        "resistance_profile": "lengthened",
+        "stability_tier": "A",
+        "joint_stress_flags": [],
+        "biomechanical_cue": "Control 3-second eccentric and pause briefly in the deep lengthened stretch.",
+        "tempo_recommendation": "3s controlled eccentric, 1s stretch hold, explosive concentric",
+        "rest_default_seconds": 120,
+        "target_muscle_svg_tag": (primary_muscle_hint or "quads").lower(),
+    }
+    if not has_gemini_key():
+        return default_meta
+
+    prompt = f"""You are an elite strength & hypertrophy biomechanist (Jeff Nippard / Evidence-Based Hypertrophy standards).
+Synthesize complete canonical database metadata for this exercise:
+Exercise: "{query}"
+Hints -> muscle: "{primary_muscle_hint}", equipment: "{equipment_hint}", split: "{split_hint}", rotation: "{rotation_hint}"
+
+Return strict JSON with these exact keys:
+{{
+  "canonical_name": "Clean standardized title case name",
+  "primary_muscle": "One of: Chest, Upper Chest, Lats, Upper Back, Traps, Shoulders, Rear Delts, Biceps, Triceps, Quadriceps, Hamstrings, Glutes, Adductors, Calves, Abs",
+  "movement_pattern": "e.g. Horizontal Press, Vertical Pull, Squat, Hinge, Isolation, Lateral Raise, Bicep Curl, Core",
+  "equipment_tag": "snake_case tag e.g. barbell, dumbbells, squat_rack, adjustable_bench, cable_crossover, lat_pulldown, cable_row, hack_squat, leg_press, leg_extension_curl, machine, bodyweight",
+  "primary_split": "PUSH or PULL or LEGS",
+  "split_rotation": "A or B",
+  "target_division": "snake_case e.g. upper_chest, iliac_lats, vastus_lateralis",
+  "resistance_profile": "lengthened or shortened or even",
+  "stability_tier": "S or A or B or C",
+  "joint_stress_flags": ["subset of: axial_spine, anterior_delt_shear, shoulder, patellar_tendon, knee_shear, elbow_flexor, biceps_tendon, groin"],
+  "biomechanical_cue": "Concise 1-2 sentence execution cue maximizing stimulus & safety",
+  "tempo_recommendation": "e.g. 3s controlled eccentric, 1s stretch hold, explosive concentric",
+  "rest_default_seconds": 90 or 120 or 150,
+  "target_muscle_svg_tag": "One of: quads, hamstrings, glutes, lats, chest, delts, triceps, biceps, traps, calves, abs, adductors"
+}}"""
+
+    try:
+        client = get_gemini_client()
+
+        def _call():
+            return client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=prompt,
+                config={"response_mime_type": "application/json"},
+            )
+
+        resp = await asyncio.to_thread(_call)
+        data = json.loads(resp.text)
+        return {
+            "canonical_name": str(data.get("canonical_name") or title_name).strip(),
+            "primary_muscle": str(data.get("primary_muscle") or default_meta["primary_muscle"]).strip(),
+            "movement_pattern": str(data.get("movement_pattern") or default_meta["movement_pattern"]).strip(),
+            "equipment_tag": str(data.get("equipment_tag") or default_meta["equipment_tag"]).strip().lower(),
+            "primary_split": _safe_choice(str(data.get("primary_split", "")).upper(), VALID_SPLITS, default_meta["primary_split"]),
+            "split_rotation": _safe_choice(str(data.get("split_rotation", "")).upper(), VALID_ROTATIONS, default_meta["split_rotation"]),
+            "target_division": str(data.get("target_division") or default_meta["target_division"]).strip().lower(),
+            "resistance_profile": _safe_choice(str(data.get("resistance_profile", "")).lower(), VALID_PROFILES, "lengthened"),
+            "stability_tier": _safe_choice(str(data.get("stability_tier", "")).upper(), VALID_TIERS, "A"),
+            "joint_stress_flags": [str(f).lower() for f in (data.get("joint_stress_flags") or [])],
+            "biomechanical_cue": str(data.get("biomechanical_cue") or default_meta["biomechanical_cue"]).strip(),
+            "tempo_recommendation": str(data.get("tempo_recommendation") or default_meta["tempo_recommendation"]).strip(),
+            "rest_default_seconds": int(data.get("rest_default_seconds") or 120),
+            "target_muscle_svg_tag": str(data.get("target_muscle_svg_tag") or default_meta["target_muscle_svg_tag"]).strip().lower(),
+        }
+    except Exception as exc:
+        print(f"Exercise synthesis fallback for '{query}': {exc}")
+        return default_meta
+
+
+async def resolve_single_exercise(
+    supabase: Client,
+    query: str,
+    all_exercises: Optional[List[Dict[str, Any]]] = None,
+    alias_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    available_equipment_tags: Optional[set[str]] = None,
+    primary_muscle_hint: str = "",
+    equipment_hint: str = "",
+    split_hint: str = "PULL",
+    rotation_hint: str = "A",
+    allow_create: bool = True,
+) -> Tuple[Dict[str, Any], str]:
+    """
+    Match-or-Create pipeline:
+    1. Alias Cache Hit (<2ms)
+    2. Semantic Match (confidence >= 0.8 + compatible equipment) -> write to exercise_aliases
+    3. Synthesize New Exercise -> candidate GIF lookup -> Gemini Vision score -> insert with auto_unverified
+    """
+    if all_exercises is None or alias_map is None:
+        all_exercises, alias_map = await _load_catalog_and_aliases(supabase)
+
+    clean_query = query.strip().lower()
+
+    # Step 1: Exact name or Alias Cache Hit
+    if clean_query in alias_map:
+        cached = alias_map[clean_query]
+        # Verify equipment compatibility if filtering by user's gym gear (optional for direct swap/translation)
+        if not available_equipment_tags:
+            return cached, "alias_cache"
+        eq_tag = str(cached.get("equipment_tag") or "").lower()
+        allowed = {t.lower() for t in available_equipment_tags} | {"bodyweight", "machine"}
+        if not eq_tag or eq_tag in allowed:
+            return cached, "alias_cache"
+
+    # Step 2: Confidence-gated Semantic Match
+    semantic_match = await _semantic_match_candidate(
+        query=query,
+        equipment_hint=equipment_hint,
+        all_exercises=all_exercises,
+        available_equipment_tags=available_equipment_tags,
+    )
+    if semantic_match:
+        def _cache_alias():
+            try:
+                supabase.table("exercise_aliases").insert(
+                    {"alias_name": clean_query, "canonical_id": semantic_match["id"]}
+                ).execute()
+            except Exception:
+                pass
+
+        await asyncio.to_thread(_cache_alias)
+        return semantic_match, "gemini_mediator"
+
+    if not allow_create and all_exercises:
+        return all_exercises[0], "catalog_fallback"
+
+    # Step 3: Synthesize New Exercise + Visual Verification Pipeline
+    meta = await _synthesize_exercise_metadata(
+        query=query,
+        primary_muscle_hint=primary_muscle_hint,
+        equipment_hint=equipment_hint,
+        split_hint=split_hint,
+        rotation_hint=rotation_hint,
+    )
+
+    candidates = find_top_candidate_gifs(
+        exercise_name=meta["canonical_name"],
+        primary_muscle=meta["primary_muscle"],
+        movement_pattern=meta["movement_pattern"],
+        equipment_tag=meta["equipment_tag"],
+        k=4,
+    )
+    ranked_candidates = await score_gifs_with_gemini_vision(
+        exercise_name=meta["canonical_name"],
+        movement_pattern=meta["movement_pattern"],
+        primary_muscle=meta["primary_muscle"],
+        candidates=candidates,
+    )
+
+    best_gif = ranked_candidates[0]["gif_url"] if ranked_candidates else ""
+
+    insert_payload = {
+        **meta,
+        "gif_url": best_gif,
+        "video_url": best_gif,
+        "poster_image_url": best_gif,
+        "verification_status": "auto_unverified",
+        "created_by_ai": True,
+        "candidate_gifs": ranked_candidates,
+    }
+
+    def _insert_new_exercise() -> Dict[str, Any]:
+        try:
+            res = supabase.table("exercises").insert(insert_payload).execute()
+            created = res.data[0] if res.data else insert_payload
+        except Exception:
+            # Handle race condition if another concurrent coroutine inserted same canonical_name
+            existing = (
+                supabase.table("exercises")
+                .select("*")
+                .ilike("canonical_name", meta["canonical_name"])
+                .limit(1)
+                .execute()
+            )
+            if existing.data:
+                created = existing.data[0]
+            else:
+                raise
+        try:
+            if created.get("id"):
+                supabase.table("exercise_aliases").insert(
+                    {"alias_name": clean_query, "canonical_id": created["id"]}
+                ).execute()
+        except Exception:
+            pass
+        return created
+
+    created_row = await asyncio.to_thread(_insert_new_exercise)
+    return created_row, "ai_synthesized"
+
+
+async def translate_planned_exercises(
+    supabase: Client,
+    planned_items: List[Dict[str, Any]],
+    available_equipment_tags: Optional[set[str]] = None,
+    last_weights_by_id: Optional[Dict[str, float]] = None,
+    split_hint: str = "PULL",
+    rotation_hint: str = "A",
+) -> List[PrescribedExercise]:
+    """Resolve all planned exercises concurrently through Match-or-Create and attach visual assets."""
+    all_exercises, alias_map = await _load_catalog_and_aliases(supabase)
+    weights_lookup = last_weights_by_id or {}
+
+    async def _resolve_one(item: Dict[str, Any]) -> PrescribedExercise:
+        raw_name = str(item.get("name") or item.get("exercise") or "Exercise").strip()
+        ex_row, source = await resolve_single_exercise(
+            supabase=supabase,
+            query=raw_name,
+            all_exercises=all_exercises,
+            alias_map=alias_map,
+            available_equipment_tags=available_equipment_tags,
+            primary_muscle_hint=str(item.get("primary_muscle") or ""),
+            equipment_hint=str(item.get("equipment_tag") or ""),
+            split_hint=split_hint,
+            rotation_hint=rotation_hint,
+            allow_create=True,
+        )
+
+        eid = str(ex_row.get("id") or "")
+        suggested_weight = item.get("target_weight_kg")
+        if suggested_weight is None or float(suggested_weight or 0) <= 0:
+            suggested_weight = weights_lookup.get(eid)
+        if suggested_weight is None or float(suggested_weight or 0) <= 0:
+            cname_l = str(ex_row.get("canonical_name") or raw_name).lower()
+            if "squat" in cname_l or "leg press" in cname_l or "rdl" in cname_l or "deadlift" in cname_l:
+                suggested_weight = 60.0
+            elif "press" in cname_l or "row" in cname_l or "pulldown" in cname_l:
+                suggested_weight = 35.0
+            else:
+                suggested_weight = 15.0
+
+        return PrescribedExercise(
+            exercise_id=eid,
+            name=str(ex_row.get("canonical_name") or raw_name),
+            primary_muscle=str(ex_row.get("primary_muscle") or item.get("primary_muscle") or "Prime Movers"),
+            movement_pattern=str(ex_row.get("movement_pattern") or "Hypertrophy"),
+            equipment_tag=str(ex_row.get("equipment_tag") or item.get("equipment_tag") or "machine"),
+            joint_stress_flags=ex_row.get("joint_stress_flags") or [],
+            gif_url=str(ex_row.get("gif_url") or ""),
+            video_url=str(ex_row.get("video_url") or ex_row.get("gif_url") or ""),
+            poster_image_url=str(ex_row.get("poster_image_url") or ex_row.get("gif_url") or ""),
+            target_muscle_svg_tag=str(ex_row.get("target_muscle_svg_tag") or "quads"),
+            tempo_recommendation=str(
+                ex_row.get("tempo_recommendation")
+                or "3s controlled eccentric, 1s stretch hold, explosive concentric"
+            ),
+            biomechanical_cue=str(
+                ex_row.get("biomechanical_cue")
+                or "Control 3-second eccentric and train deep lengthened stretch."
+            ),
+            primary_split=str(ex_row.get("primary_split") or split_hint),
+            split_rotation=str(ex_row.get("split_rotation") or rotation_hint),
+            target_division=str(ex_row.get("target_division") or "general_hypertrophy"),
+            resistance_profile=str(ex_row.get("resistance_profile") or "lengthened"),
+            stability_tier=str(ex_row.get("stability_tier") or "A"),
+            sets=int(item.get("sets") or 3),
+            target_reps=str(item.get("target_reps") or "8–12"),
+            target_weight_kg=float(suggested_weight),
+            rest_seconds=int(item.get("rest_seconds") or ex_row.get("rest_default_seconds") or 120),
+            substitution_applied=item.get("substitution_applied"),
+            reasoning=item.get("reasoning"),
+            verification_status=str(ex_row.get("verification_status") or "verified"),
+            created_by_ai=bool(ex_row.get("created_by_ai", False)),
+            match_source=source,
+        )
+
+    resolved = await asyncio.gather(*[_resolve_one(it) for it in planned_items])
+
+    # Preserve order and deduplicate any identical canonical UUIDs
+    seen_ids: set[str] = set()
+    unique_resolved: List[PrescribedExercise] = []
+    for ex in resolved:
+        if ex.exercise_id and ex.exercise_id in seen_ids:
+            continue
+        if ex.exercise_id:
+            seen_ids.add(ex.exercise_id)
+        unique_resolved.append(ex)
+    return unique_resolved
+
+
+async def translate_raw_plan(
+    supabase: Client,
+    user_id: str,
+    plan_text: str,
+    time_minutes: int = 60,
+    energy_score: int = 4,
+    soreness_text: str = "",
+) -> RoutineGenerateResponse:
+    """Parse free-form user/coach workout text into structured exercises and visual cards."""
+    parsed_plan: Dict[str, Any] = {
+        "split_type": "PULL_A",
+        "split_name": "Custom Translated Session",
+        "focus_subtitle": "Translated Custom Workout Plan",
+        "coach_rationale": "Translated your pasted workout routine into verified visual cards and set targets.",
+        "exercises": [],
+    }
+
+    if has_gemini_key():
+        prompt = f"""Parse the following workout plan text into structured JSON.
+Athlete notes/soreness context: "{soreness_text}"
+Raw Workout Plan:
+\"\"\"
+{plan_text}
+\"\"\"
+
+Return strict JSON:
+{{
+  "split_type": "One of: PULL_A, PULL_B, PUSH_A, PUSH_B, LEGS_A, LEGS_B",
+  "split_name": "Descriptive session title",
+  "focus_subtitle": "Short biomechanical focus subtitle",
+  "coach_rationale": "Brief summary of how this plan maps to hypertrophy stimulus and any adjustments",
+  "exercises": [
+    {{
+      "name": "Clean exercise name",
+      "primary_muscle": "Target muscle",
+      "equipment_tag": "snake_case equipment hint",
+      "sets": 3,
+      "target_reps": "8–12",
+      "target_weight_kg": 0,
+      "rest_seconds": 120,
+      "reasoning": "Why this movement fits the plan"
+    }}
+  ]
+}}"""
+        try:
+            client = get_gemini_client()
+
+            def _call():
+                return client.models.generate_content(
+                    model=GEMINI_MODEL,
+                    contents=prompt,
+                    config={"response_mime_type": "application/json"},
+                )
+
+            resp = await asyncio.to_thread(_call)
+            parsed_plan = json.loads(resp.text)
+        except Exception as exc:
+            print(f"Raw plan parse note: {exc}")
+
+    # Deterministic line-by-line fallback if Gemini didn't return exercises
+    planned_items = parsed_plan.get("exercises") or []
+    if not planned_items:
+        for line in plan_text.splitlines():
+            clean_line = line.strip(" -*•0123456789.)\t")
+            if len(clean_line) >= 3:
+                planned_items.append(
+                    {
+                        "name": clean_line.split(":")[0].split("—")[0].strip(),
+                        "sets": 3,
+                        "target_reps": "8–12",
+                        "rest_seconds": 120,
+                    }
+                )
+
+    split_type = str(parsed_plan.get("split_type") or "PULL_A").upper()
+    parts = split_type.split("_") if "_" in split_type else ["PULL", "A"]
+    primary_split = _safe_choice(parts[0], VALID_SPLITS, "PULL")
+    rotation = _safe_choice(parts[1] if len(parts) > 1 else "A", VALID_ROTATIONS, "A")
+
+    # Fetch user's last logged weights so matched exercises prefill accurately
+    def _fetch_last_weights() -> Dict[str, float]:
+        res = (
+            supabase.table("workout_sessions")
+            .select("set_logs(exercise_id, weight_kg)")
+            .eq("user_id", user_id)
+            .order("created_at", desc=True)
+            .limit(7)
+            .execute()
+        )
+        wmap: Dict[str, float] = {}
+        for sess in res.data or []:
+            for st in sess.get("set_logs") or []:
+                eid = str(st.get("exercise_id") or "")
+                w = float(st.get("weight_kg") or 0)
+                if eid and eid not in wmap and w > 0:
+                    wmap[eid] = w
+        return wmap
+
+    weights_by_id = await asyncio.to_thread(_fetch_last_weights)
+
+    prescribed = await translate_planned_exercises(
+        supabase=supabase,
+        planned_items=planned_items[:10],
+        available_equipment_tags=None,  # Respect user's explicit pasted movements
+        last_weights_by_id=weights_by_id,
+        split_hint=primary_split,
+        rotation_hint=rotation,
+    )
+
+    return RoutineGenerateResponse(
+        split_type=f"{primary_split}_{rotation}",
+        split_name=str(parsed_plan.get("split_name") or "Translated Workout Plan"),
+        focus_subtitle=str(parsed_plan.get("focus_subtitle") or "Custom Plan Translator"),
+        estimated_duration_min=time_minutes or 60,
+        energy_score=energy_score or 4,
+        energy_mode=f"Custom Plan Execution ({len(prescribed)} exercises)",
+        adjustment_summary=f"Translated {len(prescribed)} movements via Match-or-Create visual pipeline.",
+        coach_rationale=str(parsed_plan.get("coach_rationale") or ""),
+        raw_plan_text=plan_text,
+        exercises=prescribed,
+    )

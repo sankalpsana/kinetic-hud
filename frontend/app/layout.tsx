@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import NavigationDock from "@/components/NavigationDock";
+import NavigationDock from "@/components/layout/NavigationDock";
 
 export const viewport: Viewport = {
   themeColor: "#0f131c",

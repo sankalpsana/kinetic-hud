@@ -1,0 +1,175 @@
+"""Routine generation, text-plan translation, exercise matching, logging, and GIF flagging."""
+
+import time
+from fastapi import APIRouter, Depends, HTTPException
+
+from auth import AuthenticatedUser, get_current_user
+from config import get_supabase
+from schemas.routine import (
+    FlagExerciseRequest,
+    MediatorMatchRequest,
+    MediatorMatchResponse,
+    RoutineGenerateRequest,
+    RoutineGenerateResponse,
+    RoutineLogRequest,
+    RoutineLogResponse,
+    RoutineTranslateRequest,
+)
+from services.coach_ai import generate_personalized_routine
+from services.plan_translator import resolve_single_exercise, translate_raw_plan
+from services.progression import audit_session_sets
+
+router = APIRouter(tags=["routine"])
+
+
+@router.get("/api/exercises")
+def list_exercises(user: AuthenticatedUser = Depends(get_current_user)):
+    """List canonical exercises (used by workout editor retrospective exercise picker)."""
+    supabase = get_supabase()
+    res = (
+        supabase.table("exercises")
+        .select("id, canonical_name, primary_muscle, movement_pattern, equipment_tag, verification_status")
+        .order("canonical_name")
+        .execute()
+    )
+    return {"exercises": res.data or []}
+
+
+@router.post("/api/routine/generate", response_model=RoutineGenerateResponse)
+async def generate_routine(
+    req: RoutineGenerateRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Personalized Gemini Coach workout generator scoped to the authenticated user."""
+    supabase = get_supabase()
+    return await generate_personalized_routine(supabase=supabase, user_id=user.user_id, req=req)
+
+
+@router.post("/api/routine/translate", response_model=RoutineGenerateResponse)
+async def translate_routine(
+    req: RoutineTranslateRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Parse pasted workout plan text and translate via Match-or-Create into visual workout cards."""
+    supabase = get_supabase()
+    return await translate_raw_plan(
+        supabase=supabase,
+        user_id=user.user_id,
+        plan_text=req.plan_text,
+        time_minutes=req.time_minutes or 60,
+        energy_score=req.energy_score or 4,
+        soreness_text=req.soreness_text or "",
+    )
+
+
+@router.post("/api/routine/match", response_model=MediatorMatchResponse)
+async def match_exercise(
+    req: MediatorMatchRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Match-or-Create Mediator: alias cache -> >=0.8 semantic match -> synthesize new exercise + Vision GIF."""
+    start_time = time.perf_counter()
+    clean_query = req.query.strip()
+    if not clean_query:
+        raise HTTPException(status_code=400, detail="Query is required")
+
+    supabase = get_supabase()
+    matched_row, source = await resolve_single_exercise(
+        supabase=supabase,
+        query=clean_query,
+        allow_create=req.allow_create,
+    )
+    latency = (time.perf_counter() - start_time) * 1000
+    return MediatorMatchResponse(
+        query=req.query,
+        canonical_id=str(matched_row.get("id") or ""),
+        canonical_name=str(matched_row.get("canonical_name") or clean_query),
+        source=source,
+        latency_ms=round(latency, 2),
+        exercise=matched_row,
+    )
+
+
+@router.post("/api/routine/log", response_model=RoutineLogResponse)
+def log_routine(
+    req: RoutineLogRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Log completed session & sets for the authenticated athlete and calculate Double Progression verdicts."""
+    supabase = get_supabase()
+
+    completed_sets = [s for s in req.sets if s.reps > 0]
+    total_volume = sum(s.weight_kg * s.reps for s in completed_sets)
+
+    session_row = {
+        "user_id": user.user_id,
+        "split_name": req.split_name,
+        "split_type": req.split_type or "PULL_A",
+        "duration_minutes": req.duration_minutes,
+        "energy_score": req.energy_score,
+        "soreness_flags": req.soreness_flags,
+        "total_volume_kg": float(total_volume),
+        "coach_rationale": req.coach_rationale,
+        "raw_plan_text": req.raw_plan_text,
+    }
+    s_res = supabase.table("workout_sessions").insert(session_row).execute()
+    if not s_res.data:
+        raise HTTPException(status_code=500, detail="Failed to insert workout session")
+    session_id = str(s_res.data[0]["id"])
+
+    set_records = [
+        {
+            "session_id": session_id,
+            "exercise_id": s.exercise_id if "-" in s.exercise_id else None,
+            "set_number": s.set_number,
+            "weight_kg": float(s.weight_kg),
+            "reps": s.reps,
+            "rpe": float(s.rpe),
+        }
+        for s in completed_sets
+    ]
+    if set_records:
+        supabase.table("set_logs").insert(set_records).execute()
+
+    verdicts, recovery_statuses, volume_kg, hard_sets = audit_session_sets(
+        supabase=supabase,
+        user_id=user.user_id,
+        session_id=session_id,
+        sets_list=completed_sets,
+    )
+
+    return RoutineLogResponse(
+        session_id=session_id,
+        split_type=req.split_type or "PULL_A",
+        split_name=req.split_name,
+        duration_minutes=req.duration_minutes,
+        total_volume_kg=volume_kg,
+        completed_sets=hard_sets,
+        volume_delta_kg=round(volume_kg * 0.04, 1),
+        progression_verdicts=verdicts,
+        recovery_statuses=recovery_statuses,
+    )
+
+
+@router.post("/api/exercises/{exercise_id}/flag")
+def flag_exercise_gif(
+    exercise_id: str,
+    req: FlagExerciseRequest | None = None,
+    user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Allow an athlete to report a mismatched GIF for reviewer inspection."""
+    supabase = get_supabase()
+    res = (
+        supabase.table("exercises")
+        .update({"verification_status": "flagged"})
+        .eq("id", exercise_id)
+        .execute()
+    )
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Exercise not found")
+    return {
+        "success": True,
+        "exercise_id": exercise_id,
+        "verification_status": "flagged",
+        "reason": req.reason if req else None,
+    }

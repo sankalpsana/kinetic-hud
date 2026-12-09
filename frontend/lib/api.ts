@@ -1,0 +1,250 @@
+import { supabase } from '@/lib/supabase';
+import type {
+  AdminQueuedExercise,
+  CandidateGifOption,
+  CanonicalExerciseOption,
+  MachineCandidate,
+  PastSession,
+  RoutineGenerateResponse,
+  SummaryData,
+  UserEquipment,
+  UserProfile,
+} from '@/types/workout';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (session?.access_token) {
+    headers['Authorization'] = `Bearer ${session.access_token}`;
+  }
+  return headers;
+}
+
+export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const authHeaders = await getAuthHeaders();
+  const mergedHeaders = {
+    ...authHeaders,
+    ...(options.headers as Record<string, string> | undefined),
+  };
+
+  const res = await fetch(path, {
+    ...options,
+    headers: mergedHeaders,
+    cache: 'no-store',
+  });
+
+  if (!res.ok) {
+    let errDetail = `Request failed (${res.status})`;
+    try {
+      const errJson = await res.json();
+      errDetail = errJson.detail || errJson.error || errDetail;
+    } catch {
+      // Ignore parse error
+    }
+    throw new ApiError(errDetail, res.status);
+  }
+
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  // Health warmup
+  health: async () => {
+    try {
+      return await fetch('/api/health', { cache: 'no-store' }).then((r) => r.json());
+    } catch {
+      return null;
+    }
+  },
+
+  // Athlete Profile
+  getProfile: () => apiRequest<UserProfile>('/api/profile'),
+  updateProfile: (payload: Partial<UserProfile>) =>
+    apiRequest<UserProfile>('/api/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  // Equipment
+  getEquipment: () =>
+    apiRequest<{
+      user_id: string;
+      available_count: number;
+      excluded_count: number;
+      equipment: UserEquipment[];
+    }>('/api/equipment'),
+  saveEquipmentItem: (item: Partial<UserEquipment> & { equipment_tag: string }) =>
+    apiRequest<{ success: boolean; item: UserEquipment }>('/api/equipment', {
+      method: 'POST',
+      body: JSON.stringify(item),
+    }),
+  saveEquipmentBatch: (items: UserEquipment[]) =>
+    apiRequest<{ success: boolean; count: number }>('/api/equipment', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
+  searchDisambiguateMachine: (query: string) =>
+    apiRequest<{ query: string; source: string; candidates: MachineCandidate[] }>(
+      '/api/equipment/search-disambiguate',
+      {
+        method: 'POST',
+        body: JSON.stringify({ query }),
+      }
+    ),
+
+  // Routine & Mediator
+  listExercises: () => apiRequest<{ exercises: CanonicalExerciseOption[] }>('/api/exercises'),
+  generateRoutine: (payload: {
+    time_minutes: number;
+    energy_score: number;
+    soreness_flags?: string[];
+    soreness_text?: string;
+    split_name?: string;
+    split_type?: string;
+  }) =>
+    apiRequest<RoutineGenerateResponse>('/api/routine/generate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  translatePlan: (payload: {
+    plan_text: string;
+    time_minutes?: number;
+    energy_score?: number;
+    soreness_text?: string;
+  }) =>
+    apiRequest<RoutineGenerateResponse>('/api/routine/translate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  matchExercise: (query: string, allow_create = true) =>
+    apiRequest<{
+      query: string;
+      canonical_id: string;
+      canonical_name: string;
+      source: string;
+      latency_ms: number;
+      exercise: Record<string, unknown>;
+    }>('/api/routine/match', {
+      method: 'POST',
+      body: JSON.stringify({ query, allow_create }),
+    }),
+  logRoutine: (payload: {
+    split_name: string;
+    split_type: string;
+    duration_minutes: number;
+    energy_score: number;
+    soreness_flags: string[];
+    coach_rationale?: string | null;
+    raw_plan_text?: string | null;
+    sets: Array<{
+      exercise_id: string;
+      set_number: number;
+      weight_kg: number;
+      reps: number;
+      rpe: number;
+    }>;
+  }) =>
+    apiRequest<SummaryData>('/api/routine/log', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  flagExerciseGif: (exerciseId: string, reason?: string) =>
+    apiRequest<{ success: boolean }>(`/api/exercises/${exerciseId}/flag`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+
+  // Sessions & Sets CRUD
+  getSessions: (limit = 30, offset = 0) =>
+    apiRequest<{ sessions: PastSession[]; total: number }>(
+      `/api/sessions?limit=${limit}&offset=${offset}`
+    ),
+  updateSession: (
+    sessionId: string,
+    payload: { split_name?: string; duration_minutes?: number; energy_score?: number }
+  ) =>
+    apiRequest<{ success: boolean }>(`/api/sessions/${sessionId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteSession: (sessionId: string) =>
+    apiRequest<{ success: boolean }>(`/api/sessions/${sessionId}`, { method: 'DELETE' }),
+  addSetToSession: (
+    sessionId: string,
+    payload: {
+      exercise_id: string;
+      set_number: number;
+      weight_kg: number;
+      reps: number;
+      rpe: number;
+    }
+  ) =>
+    apiRequest<{ success: boolean }>(`/api/sessions/${sessionId}/sets`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateSet: (
+    setId: string,
+    payload: { weight_kg?: number; reps?: number; rpe?: number; set_number?: number }
+  ) =>
+    apiRequest<{ success: boolean }>(`/api/sets/${setId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteSet: (setId: string) =>
+    apiRequest<{ success: boolean }>(`/api/sets/${setId}`, { method: 'DELETE' }),
+  deleteSessionExercise: (sessionId: string, exerciseId: string) =>
+    apiRequest<{ success: boolean }>(`/api/sessions/${sessionId}/exercises/${exerciseId}`, {
+      method: 'DELETE',
+    }),
+  recalculateSession: (sessionId: string) =>
+    apiRequest<SummaryData>(`/api/sessions/${sessionId}/recalculate`, {
+      method: 'POST',
+    }),
+
+  // Admin / Reviewer Verification Portal
+  getReviewQueue: (status = 'auto_unverified,flagged') =>
+    apiRequest<{ exercises: AdminQueuedExercise[]; count: number }>(
+      `/api/admin/exercises?status=${encodeURIComponent(status)}`
+    ),
+  searchGifCatalog: (q: string, muscle = '', limit = 12) =>
+    apiRequest<{ results: CandidateGifOption[]; count: number }>(
+      `/api/admin/catalog-search?q=${encodeURIComponent(q)}&muscle=${encodeURIComponent(muscle)}&limit=${limit}`
+    ),
+  verifyExercise: (
+    exerciseId: string,
+    payload: {
+      gif_url: string;
+      poster_image_url?: string;
+      canonical_name?: string;
+      primary_muscle?: string;
+      equipment_tag?: string;
+      biomechanical_cue?: string;
+    }
+  ) =>
+    apiRequest<{ success: boolean; exercise: AdminQueuedExercise }>(
+      `/api/admin/exercises/${exerciseId}/verify`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  deleteOrMergeExercise: (exerciseId: string, mergeIntoId?: string) =>
+    apiRequest<{ success: boolean }>(
+      `/api/admin/exercises/${exerciseId}${mergeIntoId ? `?merge_into_id=${encodeURIComponent(mergeIntoId)}` : ''}`,
+      { method: 'DELETE' }
+    ),
+};
