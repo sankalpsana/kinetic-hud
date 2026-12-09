@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import HUDHeader from '@/components/layout/HUDHeader';
 import RecapView from '@/components/summary/RecapView';
 import HistoryTimeline from '@/components/summary/HistoryTimeline';
@@ -17,28 +17,17 @@ import type {
   SummaryData,
 } from '@/types/workout';
 
-const DEFAULT_SUMMARY: SummaryData = {
-  split_name: 'Latest Hypertrophy Session',
-  split_type: 'PULL_A',
-  duration_minutes: 42,
-  completed_sets: 12,
-  total_volume_kg: 1850,
-  progression_verdicts: [],
-  recovery_statuses: [
-    {
-      muscle_group: 'Central Nervous System',
-      readiness: 'Supercompensated in 24–36h',
-      recovery_percent: 85,
-    },
-  ],
-};
-
-export default function SummaryPage() {
+function SummaryContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user, authLoading } = useSupabaseAuth(true);
 
-  const [activeTab, setActiveTab] = useState<'recap' | 'history'>('recap');
-  const [summary, setSummary] = useState<SummaryData>(DEFAULT_SUMMARY);
+  const isCompletedLaunch = searchParams.get('completed') === '1';
+
+  const [activeTab, setActiveTab] = useState<'recap' | 'history'>(
+    isCompletedLaunch ? 'recap' : 'history'
+  );
+  const [summary, setSummary] = useState<SummaryData | null>(null);
   const [pastSessions, setPastSessions] = useState<PastSession[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(true);
   const [csvStatus, setCsvStatus] = useState<string>('idle');
@@ -59,15 +48,24 @@ export default function SummaryPage() {
     setTimeout(() => setFeedbackToast(null), 3500);
   };
 
+  // Sync tab when URL query changes between /summary?completed=1 and /summary
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      setActiveTab(isCompletedLaunch ? 'recap' : 'history');
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [isCompletedLaunch]);
+
   const fetchSessions = useCallback(async () => {
     setIsLoadingHistory(true);
     try {
       const data = await api.getSessions(30, 0);
-      setPastSessions(data.sessions || []);
+      const sessions = data.sessions || [];
+      setPastSessions(sessions);
 
-      if (!sessionStorage.getItem('last_workout_summary') && data.sessions?.length > 0) {
+      if (sessions.length > 0 && !sessionStorage.getItem('last_workout_summary')) {
         try {
-          const recalc = await api.recalculateSession(data.sessions[0].id);
+          const recalc = await api.recalculateSession(sessions[0].id);
           setSummary(recalc);
         } catch {
           // Ignore recalc error
@@ -85,22 +83,24 @@ export default function SummaryPage() {
     let mounted = true;
 
     async function initSummary() {
-      try {
-        confetti({
-          particleCount: 40,
-          spread: 55,
-          origin: { y: 0.6 },
-          colors: ['#4edea3', '#10b981', '#93c5fd'],
-        });
-      } catch {
-        // Ignore
+      if (isCompletedLaunch) {
+        try {
+          confetti({
+            particleCount: 40,
+            spread: 55,
+            origin: { y: 0.6 },
+            colors: ['#4edea3', '#10b981', '#93c5fd'],
+          });
+        } catch {
+          // Ignore
+        }
       }
 
       const stored = sessionStorage.getItem('last_workout_summary');
       if (stored && mounted) {
         try {
-          const parsed = JSON.parse(stored);
-          setSummary((prev) => ({ ...prev, ...parsed }));
+          const parsed = JSON.parse(stored) as SummaryData;
+          setSummary(parsed);
         } catch {
           // Ignore parse error
         }
@@ -123,9 +123,10 @@ export default function SummaryPage() {
     return () => {
       mounted = false;
     };
-  }, [authLoading, user, fetchSessions]);
+  }, [authLoading, user, isCompletedLaunch, fetchSessions]);
 
   const handleExportCSV = () => {
+    if (!summary) return;
     try {
       const headers = ['Exercise Name', 'Status', 'Next Cycle Verdict', 'Biomechanical Recommendation'];
       const rows = summary.progression_verdicts.map((v) => [
@@ -159,8 +160,9 @@ export default function SummaryPage() {
       await api.deleteSession(sessionToDelete.id);
       setPastSessions((prev) => prev.filter((s) => s.id !== sessionToDelete.id));
       showToast(`Session "${sessionToDelete.split_name}" and linked sets removed`);
-      if (summary.session_id === sessionToDelete.id) {
-        setSummary((prev) => ({ ...prev, session_id: undefined }));
+      if (summary?.session_id === sessionToDelete.id) {
+        setSummary(null);
+        sessionStorage.removeItem('last_workout_summary');
       }
     } catch (err) {
       console.error('Error deleting session:', err);
@@ -288,7 +290,7 @@ export default function SummaryPage() {
       }
 
       const recalcData = await api.recalculateSession(sessionId);
-      if (summary.session_id === sessionId || pastSessions[0]?.id === sessionId) {
+      if (summary?.session_id === sessionId || pastSessions[0]?.id === sessionId) {
         setSummary(recalcData);
       }
 
@@ -320,7 +322,7 @@ export default function SummaryPage() {
 
   return (
     <>
-      <HUDHeader title="Training Logbook" />
+      <HUDHeader title="Logbook" />
 
       <main className="flex flex-col relative w-full pt-16 pb-36 px-4 max-w-lg mx-auto">
         {authLoading ? (
@@ -375,14 +377,57 @@ export default function SummaryPage() {
             )}
 
             {activeTab === 'recap' ? (
-              <RecapView
-                summary={summary}
-                onEditCurrent={() => {
-                  const match = pastSessions.find((s) => s.id === summary.session_id);
-                  if (match) handleOpenEdit(match);
-                  else setActiveTab('history');
-                }}
-              />
+              summary ? (
+                <>
+                  <RecapView
+                    summary={summary}
+                    onEditCurrent={() => {
+                      const match = pastSessions.find((s) => s.id === summary.session_id);
+                      if (match) handleOpenEdit(match);
+                      else setActiveTab('history');
+                    }}
+                  />
+
+                  <div className="flex items-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={handleExportCSV}
+                      className="flex-1 h-12 rounded-xl bg-[#262a34] text-[#dfe2ef] font-headline text-xs font-bold flex items-center justify-center gap-2 border border-[#353943] active:scale-95 transition-all hover:bg-[#31353f]"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">
+                        {csvStatus === 'downloaded' ? 'check' : 'file_download'}
+                      </span>
+                      <span>{csvStatus === 'downloaded' ? 'EXPORTED' : 'EXPORT CSV'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => router.push('/readiness')}
+                      className="flex-[1.5] h-12 rounded-xl bg-[#4edea3] text-[#003824] font-headline text-sm font-bold flex items-center justify-center gap-2 active:scale-95 transition-all shadow-lg shadow-[#4edea3]/20"
+                    >
+                      <span>DONE • TRAIN HOME</span>
+                      <span className="material-symbols-outlined text-[18px]">home</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="p-8 text-center bg-[#181b25] border border-[#2b3548] rounded-2xl flex flex-col items-center gap-3">
+                  <span className="material-symbols-outlined text-[#86948a] text-[40px]">insights</span>
+                  <h2 className="font-headline text-base text-[#dfe2ef] font-semibold">
+                    No Completed Recap Yet
+                  </h2>
+                  <p className="font-body text-xs text-[#86948a] max-w-xs">
+                    Finish a workout session to view double-progression verdicts and supercompensation timers.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => router.push('/readiness')}
+                    className="mt-1 px-4 py-2.5 rounded-xl bg-[#4edea3] text-[#003824] font-headline text-xs font-bold uppercase"
+                  >
+                    Go to Train Check-in →
+                  </button>
+                </div>
+              )
             ) : (
               <HistoryTimeline
                 sessions={pastSessions}
@@ -395,30 +440,6 @@ export default function SummaryPage() {
             )}
           </div>
         )}
-
-        <div className="fixed bottom-16 left-0 right-0 p-4 max-w-lg mx-auto bg-gradient-to-t from-[#0f131c] via-[#0f131c]/95 to-transparent z-40">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="flex-1 h-12 rounded-xl bg-[#262a34] text-[#dfe2ef] font-headline text-xs font-bold flex items-center justify-center gap-2 border border-[#353943] active:scale-95 transition-all hover:bg-[#31353f]"
-            >
-              <span className="material-symbols-outlined text-[18px]">
-                {csvStatus === 'downloaded' ? 'check' : 'file_download'}
-              </span>
-              <span>{csvStatus === 'downloaded' ? 'EXPORTED' : 'EXPORT CSV'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => router.push('/readiness')}
-              className="flex-[1.5] h-12 rounded-xl bg-[#4edea3] text-[#003824] font-headline text-sm font-bold flex items-center justify-center gap-2 active:scale-95 transition-all shadow-lg shadow-[#4edea3]/20"
-            >
-              <span>COCKPIT • HOME</span>
-              <span className="material-symbols-outlined text-[18px]">home</span>
-            </button>
-          </div>
-        </div>
       </main>
 
       <DeleteSessionDialog
@@ -450,5 +471,19 @@ export default function SummaryPage() {
         }}
       />
     </>
+  );
+}
+
+export default function SummaryPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#0f131c] flex items-center justify-center text-white">
+          <div className="w-8 h-8 border-2 border-[#4edea3] border-t-transparent rounded-full animate-spin" />
+        </div>
+      }
+    >
+      <SummaryContent />
+    </Suspense>
   );
 }

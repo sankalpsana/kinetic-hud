@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import NavigationDock from "@/components/layout/NavigationDock";
+import ActiveWorkoutBar from "@/components/layout/ActiveWorkoutBar";
 
 export const viewport: Viewport = {
   themeColor: "#0f131c",
@@ -42,9 +43,10 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-[#0f131c] text-[#dfe2ef] antialiased min-h-screen flex flex-col selection:bg-[#4edea3]/30 selection:text-[#4edea3]">
-        <div className="flex-1 w-full max-w-lg mx-auto flex flex-col pb-20">
+        <div className="flex-1 w-full max-w-lg mx-auto flex flex-col pb-24">
           {children}
         </div>
+        <ActiveWorkoutBar />
         <NavigationDock />
         <script
           dangerouslySetInnerHTML={{

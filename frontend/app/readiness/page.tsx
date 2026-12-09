@@ -5,6 +5,11 @@ import { useRouter } from 'next/navigation';
 import HUDHeader from '@/components/layout/HUDHeader';
 import { api } from '@/lib/api';
 import { useSupabaseAuth } from '@/lib/auth';
+import {
+  clearActiveWorkout,
+  getActiveWorkout,
+  type ActiveWorkoutState,
+} from '@/lib/activeWorkout';
 
 export default function ReadinessPage() {
   const router = useRouter();
@@ -19,6 +24,7 @@ export default function ReadinessPage() {
   const [customPlanText, setCustomPlanText] = useState<string>('');
   const [estimatedFinish, setEstimatedFinish] = useState<string>('--:--');
   const [lastSessionInfo, setLastSessionInfo] = useState<string | null>(null);
+  const [pendingReplaceWorkout, setPendingReplaceWorkout] = useState<ActiveWorkoutState | null>(null);
 
   const getExerciseCountBadge = (mins: number) => {
     if (mins <= 35) return '3–4 exercises (Express)';
@@ -37,7 +43,6 @@ export default function ReadinessPage() {
     });
   };
 
-  // Warm up Modal backend + fetch last session cleanly via FastAPI proxy
   useEffect(() => {
     api.health();
   }, []);
@@ -136,11 +141,12 @@ export default function ReadinessPage() {
     return list.join(' • ');
   };
 
-  const handleLaunchWorkout = () => {
+  const proceedToWorkout = () => {
     if (plannerMode === 'translate') {
       if (!customPlanText.trim()) return;
       sessionStorage.setItem('custom_plan_translate', customPlanText.trim());
       const params = new URLSearchParams({
+        launch: '1',
         mode: 'translate',
         time: timeMinutes.toString(),
         energy: energyScore.toString(),
@@ -152,6 +158,7 @@ export default function ReadinessPage() {
 
     sessionStorage.removeItem('custom_plan_translate');
     const params = new URLSearchParams({
+      launch: '1',
       time: timeMinutes.toString(),
       energy: energyScore.toString(),
       soreness_text: sorenessText.trim(),
@@ -160,11 +167,30 @@ export default function ReadinessPage() {
     router.push(`/workout?${params.toString()}`);
   };
 
+  const handleLaunchWorkout = () => {
+    if (plannerMode === 'translate' && !customPlanText.trim()) return;
+
+    const existing = getActiveWorkout(user?.id);
+    if (existing) {
+      setPendingReplaceWorkout(existing);
+      return;
+    }
+    proceedToWorkout();
+  };
+
+  const handleConfirmReplace = () => {
+    if (user?.id) {
+      clearActiveWorkout(user.id);
+    }
+    setPendingReplaceWorkout(null);
+    proceedToWorkout();
+  };
+
   return (
     <>
-      <HUDHeader title="Readiness" />
+      <HUDHeader title="Train" />
 
-      <main className="flex flex-col relative w-full pt-16 pb-28 px-4 max-w-lg mx-auto">
+      <main className="flex flex-col relative w-full pt-16 pb-36 px-4 max-w-lg mx-auto">
         {authLoading ? (
           <div className="py-20 flex flex-col items-center gap-3">
             <span className="animate-spin material-symbols-outlined text-[#4edea3] text-[32px]">
@@ -194,7 +220,7 @@ export default function ReadinessPage() {
               )}
             </section>
 
-            {/* Mode Switcher: Personalized Coach vs Paste Custom Plan */}
+            {/* Mode Switcher */}
             <div className="grid grid-cols-2 gap-1 p-1 bg-[#141824] border border-[#242b3d] rounded-2xl">
               <button
                 type="button"
@@ -239,7 +265,6 @@ export default function ReadinessPage() {
               </section>
             ) : (
               <>
-                {/* Split Selector */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
                   {['Pull Day A', 'Push Day A', 'Legs Day A', 'Pull Day B', 'Push Day B', 'Legs Day B'].map(
                     (split) => (
@@ -259,7 +284,6 @@ export default function ReadinessPage() {
                   )}
                 </div>
 
-                {/* Available Time Selector */}
                 <section className="flex flex-col space-y-3 bg-[#181b25] p-4 rounded-xl border border-[#1F2937] shadow-md">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -333,7 +357,6 @@ export default function ReadinessPage() {
               </>
             )}
 
-            {/* Energy Level */}
             <section className="flex flex-col space-y-3 bg-[#181b25] p-4 rounded-xl border border-[#1F2937] shadow-md">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -376,7 +399,6 @@ export default function ReadinessPage() {
               </div>
             </section>
 
-            {/* Soreness Input */}
             <section className="flex flex-col space-y-3 bg-[#181b25] p-4 rounded-xl border border-[#1F2937] shadow-md">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -434,7 +456,6 @@ export default function ReadinessPage() {
               </div>
             </section>
 
-            {/* Preview Callout */}
             <section className="flex flex-col p-3.5 rounded-xl bg-[#262a34]/70 border border-[#ffb95f]/30 space-y-1.5">
               <div className="flex items-center gap-2 text-[#ffb95f]">
                 <span className="material-symbols-outlined text-[18px]">tune</span>
@@ -445,7 +466,6 @@ export default function ReadinessPage() {
               <p className="font-body text-[13px] text-[#dfe2ef] leading-relaxed">{getAdjustmentPreview()}</p>
             </section>
 
-            {/* Primary CTA */}
             <section className="flex flex-col space-y-2 pt-2">
               <button
                 type="button"
@@ -470,6 +490,58 @@ export default function ReadinessPage() {
           </div>
         )}
       </main>
+
+      {pendingReplaceWorkout && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-sm bg-[#161a26] border border-[#4edea3]/40 rounded-2xl p-5 shadow-2xl flex flex-col gap-4">
+            <div className="flex items-center gap-3 text-[#ffb95f]">
+              <div className="w-10 h-10 rounded-full bg-[#ffb95f]/15 flex items-center justify-center">
+                <span className="material-symbols-outlined text-[24px]">fitness_center</span>
+              </div>
+              <div>
+                <h3 className="font-headline text-base font-bold text-[#dfe2ef]">Workout Already in Progress</h3>
+                <span className="font-metric text-[11px] text-[#4edea3] uppercase font-semibold">
+                  {pendingReplaceWorkout.splitName}
+                </span>
+              </div>
+            </div>
+
+            <p className="font-body text-xs text-[#bbcabf] leading-relaxed">
+              You have an active session ({pendingReplaceWorkout.completedSets.length} sets logged across{' '}
+              {pendingReplaceWorkout.exercises.length} movements). Resume it or replace it with a new workout?
+            </p>
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingReplaceWorkout(null);
+                  router.push('/workout');
+                }}
+                className="w-full py-2.5 rounded-xl bg-[#4edea3] hover:bg-[#10b981] text-xs font-headline font-bold text-[#003824] uppercase"
+              >
+                Resume Current Workout →
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingReplaceWorkout(null)}
+                  className="flex-1 py-2.5 rounded-xl bg-[#242b3d] hover:bg-[#344054] text-xs font-headline font-bold text-[#dfe2ef]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmReplace}
+                  className="flex-1 py-2.5 rounded-xl bg-[#ef4444]/90 hover:bg-[#dc2626] text-xs font-headline font-bold text-white"
+                >
+                  Start New &amp; Replace
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
