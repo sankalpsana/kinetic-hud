@@ -32,13 +32,12 @@ jobs:
           node-version: 20
 
       - name: Install Dependencies
-        working-directory: frontend
         run: npm install --include=optional
 
       - name: TypeScript & Lint Checks
         working-directory: frontend
         run: |
-          ./node_modules/.bin/tsc --noEmit
+          npm run typecheck
           npm run lint
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
