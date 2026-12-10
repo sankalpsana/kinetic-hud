@@ -1,6 +1,8 @@
 import { supabase } from '@/lib/supabase';
 import type {
   AdminQueuedExercise,
+  BodyCompDraft,
+  BodyScan,
   CandidateGifOption,
   CanonicalExerciseOption,
   MachineCandidate,
@@ -70,12 +72,45 @@ export const api = {
     }
   },
 
-  // Athlete Profile
+  // Athlete Profile, Gemini Key Vault & Body Composition Scans
   getProfile: () => apiRequest<UserProfile>('/api/profile'),
   updateProfile: (payload: Partial<UserProfile>) =>
     apiRequest<UserProfile>('/api/profile', {
       method: 'PUT',
       body: JSON.stringify(payload),
+    }),
+  saveGeminiKey: (apiKey: string) =>
+    apiRequest<{ success: boolean; has_gemini_key: boolean; gemini_key_last4: string }>(
+      '/api/profile/gemini-key',
+      {
+        method: 'PUT',
+        body: JSON.stringify({ api_key: apiKey }),
+      }
+    ),
+  deleteGeminiKey: () =>
+    apiRequest<{ success: boolean; has_gemini_key: boolean; gemini_key_last4: null }>(
+      '/api/profile/gemini-key',
+      { method: 'DELETE' }
+    ),
+  getBodyScans: (limit = 50) =>
+    apiRequest<{ scans: BodyScan[]; total: number }>(`/api/profile/body-scans?limit=${limit}`),
+  logBodyScan: (payload: Partial<BodyScan>) =>
+    apiRequest<{ success: boolean; scan: BodyScan; profile: UserProfile | null }>(
+      '/api/profile/body-scans',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  deleteBodyScan: (scanId: string) =>
+    apiRequest<{ success: boolean; deleted_scan_id: string; profile: UserProfile | null }>(
+      `/api/profile/body-scans/${scanId}`,
+      { method: 'DELETE' }
+    ),
+  scanBodyCompPhoto: (imageBase64: string, mimeType = 'image/jpeg') =>
+    apiRequest<{ success: boolean; extracted: BodyCompDraft }>('/api/profile/scan-body-comp', {
+      method: 'POST',
+      body: JSON.stringify({ image_base64: imageBase64, mime_type: mimeType }),
     }),
 
   // Equipment

@@ -5,7 +5,7 @@ import json
 from typing import Any, Dict, List
 from supabase import Client
 
-from config import GEMINI_MODEL, get_gemini_client, has_gemini_key
+from config import GEMINI_MODEL, get_gemini_client, has_gemini_key, raise_if_personal_key_error
 from schemas.routine import RoutineGenerateRequest, RoutineGenerateResponse
 from services.plan_translator import translate_planned_exercises
 from services.progression import CYCLE, build_history_context
@@ -119,9 +119,24 @@ async def generate_personalized_routine(
             equipment_rows = seeded
 
         history_ctx = build_history_context(supabase, user_id=user_id, limit=7)
-        return profile, equipment_rows, history_ctx
 
-    profile, equipment_rows, history_ctx = await asyncio.to_thread(_fetch_context)
+        scan_rows = []
+        try:
+            scans_res = (
+                supabase.table("body_scans")
+                .select("measured_at, source, weight_kg, smm_kg, fat_mass_kg, body_fat_pct")
+                .eq("user_id", user_id)
+                .order("measured_at", desc=True)
+                .limit(5)
+                .execute()
+            )
+            scan_rows = scans_res.data or []
+        except Exception as exc:
+            print(f"Body scans context note: {exc}")
+
+        return profile, equipment_rows, history_ctx, scan_rows
+
+    profile, equipment_rows, history_ctx, scan_rows = await asyncio.to_thread(_fetch_context)
 
     target_split_type = _resolve_target_split(req, history_ctx["suggested_next_split"])
     primary_split, split_rotation = target_split_type.split("_")
@@ -161,6 +176,20 @@ async def generate_personalized_routine(
             "height_cm": profile.get("height_cm"),
             "weight_kg": profile.get("weight_kg"),
             "body_fat_pct": profile.get("body_fat_pct"),
+            "smm_kg": profile.get("smm_kg"),
+            "fat_mass_kg": profile.get("fat_mass_kg"),
+            "bmi": profile.get("bmi"),
+            "bmr_kcal": profile.get("bmr_kcal"),
+            "waist_hip_ratio": profile.get("waist_hip_ratio"),
+            "ecw_ratio": profile.get("ecw_ratio"),
+            "target_weight_kg": profile.get("target_weight_kg"),
+            "fat_control_kg": profile.get("fat_control_kg"),
+            "muscle_control_kg": profile.get("muscle_control_kg"),
+            "segmental_muscle_kg": profile.get("segmental_muscle_kg") or {},
+            "body_type": profile.get("body_type"),
+            "scan_provider": profile.get("scan_provider"),
+            "latest_scan_at": profile.get("latest_scan_at"),
+            "recent_body_comp_trend": scan_rows,
             "age": profile.get("age"),
             "sex": profile.get("sex"),
             "training_goal": profile.get("training_goal") or "hypertrophy",
@@ -171,8 +200,9 @@ async def generate_personalized_routine(
         coach_prompt = f"""You are an elite evidence-based hypertrophy coach (Jeff Nippard methodology: lengthened stretch bias, high stability S/A-tier movements, zero junk volume).
 Design today's personalized workout using this athlete's complete telemetry packet:
 
-1. ATHLETE BIOMETRICS & EXTRA NOTES:
+1. ATHLETE BIOMETRICS, BODY COMPOSITION & EXTRA NOTES:
 {json.dumps(biometrics_packet, indent=2)}
+BODY COMPOSITION RULE: Consider SMM, fat mass, BMR, ECW ratio, target weight, trend history, and segmental distribution holistically for overall training density, muscle preservation, and recovery. DO NOT diagnose left-vs-right muscle imbalances or prescribe unilateral asymmetry-correction exercises based on segmental numbers.
 
 2. AVAILABLE GYM EQUIPMENT (STRICT CONSTRAINT):
 {json.dumps(equipment_packet, indent=2)}
@@ -227,6 +257,7 @@ Return strict JSON:
             if isinstance(parsed, dict) and parsed.get("exercises"):
                 ai_plan = parsed
         except Exception as exc:
+            raise_if_personal_key_error(exc)
             print(f"Gemini Coach fallback to deterministic DB engine: {exc}")
 
     # Deterministic fallback if Gemini is unavailable or fails

@@ -5,7 +5,7 @@ import json
 from typing import Any, Dict, List, Optional, Tuple
 from supabase import Client
 
-from config import GEMINI_MODEL, get_gemini_client, has_gemini_key
+from config import GEMINI_MODEL, get_gemini_client, has_gemini_key, raise_if_personal_key_error
 from schemas.routine import PrescribedExercise, RoutineGenerateResponse
 from services.visual_matcher import find_top_candidate_gifs, score_gifs_with_gemini_vision
 
@@ -103,6 +103,7 @@ Return strict JSON:
 
         return matched_ex
     except Exception as exc:
+        raise_if_personal_key_error(exc)
         print(f"Semantic match check note for '{query}': {exc}")
         return None
 
@@ -187,6 +188,7 @@ Return strict JSON with these exact keys:
             "target_muscle_svg_tag": str(data.get("target_muscle_svg_tag") or default_meta["target_muscle_svg_tag"]).strip().lower(),
         }
     except Exception as exc:
+        raise_if_personal_key_error(exc)
         print(f"Exercise synthesis fallback for '{query}': {exc}")
         return default_meta
 
@@ -458,6 +460,7 @@ Return strict JSON:
             resp = await asyncio.to_thread(_call)
             parsed_plan = json.loads(resp.text)
         except Exception as exc:
+            raise_if_personal_key_error(exc)
             print(f"Raw plan parse note: {exc}")
 
     # Deterministic line-by-line fallback if Gemini didn't return exercises

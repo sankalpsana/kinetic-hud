@@ -1,31 +1,50 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import HUDHeader from '@/components/layout/HUDHeader';
+import GeminiKeyVaultCard from '@/components/profile/GeminiKeyVaultCard';
+import BodyCompProgressChart from '@/components/profile/BodyCompProgressChart';
+import BodyCompCheckInSection from '@/components/profile/BodyCompCheckInSection';
 import { api } from '@/lib/api';
 import { useSupabaseAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import type { UserProfile } from '@/types/workout';
+import type { BodyCompDraft, BodyScan, UserProfile } from '@/types/workout';
+
+function formatDelta(current?: number | null, prev?: number | null, unit = ''): string | null {
+  if (current == null || prev == null) return null;
+  const diff = Number((current - prev).toFixed(1));
+  if (diff === 0) return `0${unit}`;
+  return `${diff > 0 ? '+' : ''}${diff}${unit}`;
+}
 
 export default function ProfilePage() {
   const router = useRouter();
   const { user, authLoading } = useSupabaseAuth(true);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [scans, setScans] = useState<BodyScan[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [showSegmental, setShowSegmental] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 4000);
+  };
 
   useEffect(() => {
     if (authLoading || !user) return;
     let mounted = true;
-    api
-      .getProfile()
-      .then((data) => {
-        if (mounted) setProfile(data);
+
+    Promise.all([api.getProfile(), api.getBodyScans(50).catch(() => ({ scans: [], total: 0 }))])
+      .then(([profData, scansData]) => {
+        if (!mounted) return;
+        setProfile(profData);
+        setScans(scansData.scans || []);
       })
       .catch((err) => {
         if (mounted) setErrorMsg(err instanceof Error ? err.message : 'Failed to load profile');
@@ -33,23 +52,39 @@ export default function ProfilePage() {
       .finally(() => {
         if (mounted) setLoading(false);
       });
+
     return () => {
       mounted = false;
     };
   }, [authLoading, user]);
 
-  const handleSave = async (e: React.FormEvent) => {
+  // Sort chronological descending for snapshot + previous-scan deltas
+  const scansDesc = useMemo(
+    () =>
+      [...scans].sort(
+        (a, b) => new Date(b.measured_at).getTime() - new Date(a.measured_at).getTime()
+      ),
+    [scans]
+  );
+
+  const latestScan = scansDesc[0] || null;
+  const prevScan = scansDesc[1] || null;
+
+  const snapWeight = profile?.weight_kg ?? latestScan?.weight_kg ?? null;
+  const snapSmm = profile?.smm_kg ?? latestScan?.smm_kg ?? null;
+  const snapFatMass = profile?.fat_mass_kg ?? latestScan?.fat_mass_kg ?? null;
+  const snapPbf = profile?.body_fat_pct ?? latestScan?.body_fat_pct ?? null;
+  const seg = profile?.segmental_muscle_kg || latestScan?.segmental_muscle_kg || null;
+
+  const handleSaveCoachingSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
     setSaving(true);
     setErrorMsg(null);
-    setToast(null);
     try {
       const updated = await api.updateProfile({
         display_name: profile.display_name || undefined,
         height_cm: profile.height_cm ?? undefined,
-        weight_kg: profile.weight_kg ?? undefined,
-        body_fat_pct: profile.body_fat_pct ?? undefined,
         age: profile.age ?? undefined,
         sex: profile.sex || undefined,
         training_goal: profile.training_goal || undefined,
@@ -58,12 +93,52 @@ export default function ProfilePage() {
         extra_notes: profile.extra_notes ?? '',
       });
       setProfile(updated);
-      setToast('Athlete biometrics & coaching notes saved.');
-      setTimeout(() => setToast(null), 3500);
+      showToast('Coaching settings & profile notes saved.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to save profile');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save coaching settings');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleScanLogged = async (
+    newScan: BodyScan,
+    updatedProfile: UserProfile | null,
+    draftHints?: BodyCompDraft
+  ) => {
+    setScans((prev) => [newScan, ...prev.filter((s) => s.id !== newScan.id)]);
+    if (updatedProfile) {
+      setProfile(updatedProfile);
+    }
+    // If scan photo also detected height/age/sex and profile lacks them, persist cleanly
+    if (profile && draftHints) {
+      const staticPatch: Partial<UserProfile> = {};
+      if (!profile.height_cm && draftHints.height_cm) staticPatch.height_cm = draftHints.height_cm;
+      if (!profile.age && draftHints.age) staticPatch.age = draftHints.age;
+      if (!profile.sex && draftHints.sex) staticPatch.sex = draftHints.sex;
+      if (Object.keys(staticPatch).length > 0) {
+        try {
+          const synced = await api.updateProfile(staticPatch);
+          setProfile(synced);
+        } catch {
+          // Non-critical
+        }
+      }
+    }
+    showToast(`Logged ${newScan.source || 'check-in'} and synced latest snapshot.`);
+  };
+
+  const handleDeleteScan = async (scanId: string) => {
+    setErrorMsg(null);
+    try {
+      const res = await api.deleteBodyScan(scanId);
+      setScans((prev) => prev.filter((s) => s.id !== scanId));
+      if (res.profile) {
+        setProfile(res.profile);
+      }
+      showToast('Check-in removed and latest stats resynced.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete scan entry.');
     }
   };
 
@@ -85,8 +160,8 @@ export default function ProfilePage() {
             <span className="font-metric text-xs text-[#86948a] uppercase">Loading Biometrics...</span>
           </div>
         ) : profile ? (
-          <form onSubmit={handleSave} className="flex flex-col space-y-4">
-            {/* Header Summary */}
+          <div className="flex flex-col space-y-4">
+            {/* 1. Account Summary */}
             <section className="bg-[#1c1f29] rounded-xl p-4 border border-[#1F2937] flex items-center justify-between">
               <div>
                 <span className="font-metric text-[10px] text-[#4edea3] uppercase tracking-wider font-bold">
@@ -140,12 +215,177 @@ export default function ProfilePage() {
               </div>
             )}
 
-            {/* Identity & Biometrics */}
+            {/* 2. Personal Gemini API Key Vault (Hybrid BYOK) */}
+            <GeminiKeyVaultCard
+              hasKey={Boolean(profile.has_gemini_key)}
+              last4={profile.gemini_key_last4}
+              onStatusChange={(hasKey, last4) =>
+                setProfile((prev) =>
+                  prev ? { ...prev, has_gemini_key: hasKey, gemini_key_last4: last4 } : prev
+                )
+              }
+            />
+
+            {/* 3. Latest Body Composition Snapshot (Read-Only Telemetry) */}
             <section className="bg-[#181b25] rounded-xl p-4 border border-[#1F2937] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[#4edea3] text-[19px]">monitoring</span>
+                  <h2 className="font-headline text-[16px] font-semibold text-[#dfe2ef]">
+                    Latest Body Composition
+                  </h2>
+                </div>
+                {profile.scan_provider && (
+                  <span className="px-2 py-0.5 rounded bg-[#262a34] font-metric text-[10px] text-[#4edea3] uppercase border border-[#3c4a42]/50">
+                    {profile.scan_provider}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {[
+                  {
+                    label: 'Weight',
+                    val: snapWeight != null ? `${snapWeight}` : '--',
+                    unit: 'kg',
+                    delta: formatDelta(latestScan?.weight_kg, prevScan?.weight_kg, 'kg'),
+                    accent: 'text-[#93c5fd]',
+                  },
+                  {
+                    label: 'SMM Muscle',
+                    val: snapSmm != null ? `${snapSmm}` : '--',
+                    unit: 'kg',
+                    delta: formatDelta(latestScan?.smm_kg, prevScan?.smm_kg, 'kg'),
+                    accent: 'text-[#4edea3]',
+                  },
+                  {
+                    label: 'Fat Mass',
+                    val: snapFatMass != null ? `${snapFatMass}` : '--',
+                    unit: 'kg',
+                    delta: formatDelta(latestScan?.fat_mass_kg, prevScan?.fat_mass_kg, 'kg'),
+                    accent: 'text-[#ffb95f]',
+                  },
+                  {
+                    label: 'Body Fat',
+                    val: snapPbf != null ? `${snapPbf}` : '--',
+                    unit: '%',
+                    delta: formatDelta(latestScan?.body_fat_pct, prevScan?.body_fat_pct, '%'),
+                    accent: 'text-[#ff7a73]',
+                  },
+                ].map((tile) => (
+                  <div
+                    key={tile.label}
+                    className="p-2.5 rounded-lg bg-[#0f131c] border border-[#262a34] flex flex-col justify-between"
+                  >
+                    <span className="font-metric text-[9px] text-[#86948a] uppercase">
+                      {tile.label}
+                    </span>
+                    <div className="flex items-baseline gap-1 mt-0.5">
+                      <span className={`font-metric text-lg font-bold ${tile.accent}`}>
+                        {tile.val}
+                      </span>
+                      <span className="font-metric text-[10px] text-[#86948a]">{tile.unit}</span>
+                    </div>
+                    {tile.delta && (
+                      <span className="font-metric text-[10px] text-[#bbcabf] mt-0.5">
+                        {tile.delta} vs prev
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {(profile.bmi != null ||
+                profile.bmr_kcal != null ||
+                profile.ecw_ratio != null ||
+                profile.target_weight_kg != null) && (
+                <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-metric text-[#bbcabf]">
+                  {profile.bmi != null && (
+                    <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
+                      BMI {profile.bmi}
+                    </span>
+                  )}
+                  {profile.bmr_kcal != null && (
+                    <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
+                      BMR {profile.bmr_kcal} kcal
+                    </span>
+                  )}
+                  {profile.waist_hip_ratio != null && (
+                    <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
+                      WHR {profile.waist_hip_ratio}
+                    </span>
+                  )}
+                  {profile.ecw_ratio != null && (
+                    <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
+                      ECW {profile.ecw_ratio}
+                    </span>
+                  )}
+                  {profile.target_weight_kg != null && (
+                    <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34] text-[#4edea3]">
+                      Target {profile.target_weight_kg}kg
+                    </span>
+                  )}
+                  {profile.fat_control_kg != null && (
+                    <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34] text-[#ffb95f]">
+                      Fat Ctrl {profile.fat_control_kg > 0 ? '+' : ''}
+                      {profile.fat_control_kg}kg
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {seg && Object.values(seg).some((v) => v != null) && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowSegmental((v) => !v)}
+                    className="text-[11px] font-metric text-[#86948a] hover:text-[#4edea3] flex items-center gap-1"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">
+                      {showSegmental ? 'expand_less' : 'expand_more'}
+                    </span>
+                    <span>Segmental Muscle Mass (Holistic Context)</span>
+                  </button>
+                  {showSegmental && (
+                    <div className="grid grid-cols-5 gap-1.5 mt-2 font-metric text-[10px]">
+                      {[
+                        ['L Arm', seg.left_arm],
+                        ['R Arm', seg.right_arm],
+                        ['Trunk', seg.trunk],
+                        ['L Leg', seg.left_leg],
+                        ['R Leg', seg.right_leg],
+                      ].map(([lbl, val]) => (
+                        <div
+                          key={String(lbl)}
+                          className="p-2 rounded bg-[#0f131c] border border-[#262a34] text-center"
+                        >
+                          <div className="text-[#86948a] uppercase">{lbl}</div>
+                          <div className="text-[#dfe2ef] font-bold mt-0.5">
+                            {val != null ? `${val}kg` : '--'}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* 4. Body Composition Progress Graph & Scan History */}
+            <BodyCompProgressChart scans={scans} onDeleteScan={handleDeleteScan} />
+
+            {/* 5. Dedicated Update Stats / Log Check-In (Manual + Scan Photo) */}
+            <BodyCompCheckInSection onScanLogged={handleScanLogged} />
+
+            {/* 6. Static Identity & Coaching Settings */}
+            <form
+              onSubmit={handleSaveCoachingSettings}
+              className="bg-[#181b25] rounded-xl p-4 border border-[#1F2937] space-y-3"
+            >
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#4edea3] text-[18px]">monitoring</span>
+                <span className="material-symbols-outlined text-[#ffb95f] text-[18px]">psychology</span>
                 <h2 className="font-headline text-[16px] font-semibold text-[#dfe2ef]">
-                  Biometrics &amp; Physique
+                  Coaching Profile &amp; Constraints
                 </h2>
               </div>
 
@@ -169,35 +409,7 @@ export default function ProfilePage() {
                     onChange={(e) =>
                       setProfile({ ...profile, height_cm: e.target.value ? Number(e.target.value) : null })
                     }
-                    placeholder="178"
-                    className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm font-metric text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className="font-metric text-[10px] text-[#86948a] uppercase">Weight (kg)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={profile.weight_kg ?? ''}
-                    onChange={(e) =>
-                      setProfile({ ...profile, weight_kg: e.target.value ? Number(e.target.value) : null })
-                    }
-                    placeholder="80.5"
-                    className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm font-metric text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className="font-metric text-[10px] text-[#86948a] uppercase">Body Fat %</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    value={profile.body_fat_pct ?? ''}
-                    onChange={(e) =>
-                      setProfile({ ...profile, body_fat_pct: e.target.value ? Number(e.target.value) : null })
-                    }
-                    placeholder="14.0"
+                    placeholder="181"
                     className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm font-metric text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
                   />
                 </div>
@@ -210,7 +422,7 @@ export default function ProfilePage() {
                     onChange={(e) =>
                       setProfile({ ...profile, age: e.target.value ? Number(e.target.value) : null })
                     }
-                    placeholder="26"
+                    placeholder="23"
                     className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm font-metric text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
                   />
                 </div>
@@ -228,16 +440,6 @@ export default function ProfilePage() {
                     <option value="other">Other</option>
                   </select>
                 </div>
-              </div>
-            </section>
-
-            {/* Training Parameters */}
-            <section className="bg-[#181b25] rounded-xl p-4 border border-[#1F2937] space-y-3">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#ffb95f] text-[18px]">psychology</span>
-                <h2 className="font-headline text-[16px] font-semibold text-[#dfe2ef]">
-                  Coaching Priorities &amp; Constraints
-                </h2>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -293,17 +495,17 @@ export default function ProfilePage() {
                   className="w-full p-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm text-[#dfe2ef] placeholder-[#656f7d] focus:outline-none focus:border-[#4edea3] resize-none"
                 />
               </div>
-            </section>
 
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full h-12 rounded-xl bg-[#4edea3] hover:bg-[#10b981] text-[#003824] font-headline text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-all disabled:opacity-50"
-            >
-              <span className="material-symbols-outlined text-[18px]">save</span>
-              <span>{saving ? 'Saving Profile...' : 'Save Athlete Profile'}</span>
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full h-11 rounded-xl bg-[#262a34] hover:bg-[#31353f] border border-[#4edea3]/50 text-[#4edea3] font-headline text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined text-[17px]">save</span>
+                <span>{saving ? 'Saving Settings...' : 'Save Coaching Settings'}</span>
+              </button>
+            </form>
+          </div>
         ) : null}
       </main>
     </>

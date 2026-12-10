@@ -3,7 +3,7 @@
 import os
 import sys
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 import modal
 
@@ -12,7 +12,7 @@ BACKEND_DIR = Path(__file__).resolve().parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from config import GEMINI_MODEL, has_gemini_key  # noqa: E402
+from config import GEMINI_MODEL, has_gemini_key, reset_request_gemini_key  # noqa: E402
 from routers import admin, equipment, profile, routine, sessions  # noqa: E402
 
 web_app = FastAPI(
@@ -28,6 +28,15 @@ web_app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@web_app.middleware("http")
+async def clear_request_gemini_key_middleware(request: Request, call_next):
+    reset_request_gemini_key()
+    try:
+        return await call_next(request)
+    finally:
+        reset_request_gemini_key()
 
 
 @web_app.get("/api/health")
@@ -62,6 +71,7 @@ modal_image = (
         "python-dotenv>=1.0.0",
         "pillow>=10.0.0",
         "httpx>=0.27.0",
+        "cryptography>=43.0.0",
     )
     .env({"PYTHONPATH": "/root/backend"})
     .add_local_dir(
@@ -77,9 +87,10 @@ secrets_list = []
 if os.environ.get("MODAL_SECRET_NAME"):
     secrets_list.append(modal.Secret.from_name(os.environ["MODAL_SECRET_NAME"]))
 elif os.environ.get("SUPABASE_SERVICE_ROLE_KEY") and os.environ.get("GEMINI_API_KEY"):
-    secrets_list.append(
-        modal.Secret.from_local_environ(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY"])
-    )
+    local_env_keys = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY"]
+    if os.environ.get("KEY_ENCRYPTION_SECRET"):
+        local_env_keys.append("KEY_ENCRYPTION_SECRET")
+    secrets_list.append(modal.Secret.from_local_environ(local_env_keys))
 else:
     secrets_list.append(modal.Secret.from_name("kinetic-hud-secrets"))
 

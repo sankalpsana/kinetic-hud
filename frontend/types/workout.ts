@@ -4,6 +4,14 @@ export type UserRole = 'athlete' | 'reviewer';
 
 export type VerificationStatus = 'auto_unverified' | 'verified' | 'flagged';
 
+export interface SegmentalMuscleMass {
+  left_arm?: number | null;
+  right_arm?: number | null;
+  trunk?: number | null;
+  left_leg?: number | null;
+  right_leg?: number | null;
+}
+
 export interface UserProfile {
   user_id: string;
   role: UserRole;
@@ -17,8 +25,79 @@ export interface UserProfile {
   experience_level?: string | null;
   weekly_days?: number | null;
   extra_notes?: string | null;
+  smm_kg?: number | null;
+  fat_mass_kg?: number | null;
+  bmi?: number | null;
+  bmr_kcal?: number | null;
+  waist_hip_ratio?: number | null;
+  tbw_liters?: number | null;
+  ecw_liters?: number | null;
+  icw_liters?: number | null;
+  ecw_ratio?: number | null;
+  target_weight_kg?: number | null;
+  fat_control_kg?: number | null;
+  muscle_control_kg?: number | null;
+  segmental_muscle_kg?: SegmentalMuscleMass | null;
+  body_type?: string | null;
+  impedance_ohm?: number | null;
+  scan_provider?: string | null;
+  latest_scan_at?: string | null;
+  has_gemini_key?: boolean;
+  gemini_key_last4?: string | null;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface BodyScan {
+  id: string;
+  user_id?: string;
+  measured_at: string;
+  source: string;
+  weight_kg?: number | null;
+  smm_kg?: number | null;
+  fat_mass_kg?: number | null;
+  body_fat_pct?: number | null;
+  bmi?: number | null;
+  bmr_kcal?: number | null;
+  waist_hip_ratio?: number | null;
+  tbw_liters?: number | null;
+  ecw_liters?: number | null;
+  icw_liters?: number | null;
+  ecw_ratio?: number | null;
+  target_weight_kg?: number | null;
+  fat_control_kg?: number | null;
+  muscle_control_kg?: number | null;
+  segmental_muscle_kg?: SegmentalMuscleMass | null;
+  body_type?: string | null;
+  impedance_ohm?: number | null;
+  notes?: string | null;
+  created_at?: string;
+}
+
+export interface BodyCompDraft {
+  source?: string;
+  measured_at?: string | null;
+  height_cm?: number | null;
+  age?: number | null;
+  sex?: string | null;
+  weight_kg?: number | null;
+  smm_kg?: number | null;
+  fat_mass_kg?: number | null;
+  body_fat_pct?: number | null;
+  bmi?: number | null;
+  bmr_kcal?: number | null;
+  waist_hip_ratio?: number | null;
+  tbw_liters?: number | null;
+  ecw_liters?: number | null;
+  icw_liters?: number | null;
+  ecw_ratio?: number | null;
+  target_weight_kg?: number | null;
+  fat_control_kg?: number | null;
+  muscle_control_kg?: number | null;
+  segmental_muscle_kg?: SegmentalMuscleMass | null;
+  body_type?: string | null;
+  impedance_ohm?: number | null;
+  notes?: string;
 }
 
 export interface UserEquipment {

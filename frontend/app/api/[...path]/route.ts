@@ -40,9 +40,9 @@ async function proxyRequest(
   };
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {
-    const bodyText = await request.text();
-    if (bodyText) {
-      init.body = bodyText;
+    const bodyBuffer = await request.arrayBuffer();
+    if (bodyBuffer.byteLength > 0) {
+      init.body = bodyBuffer;
     }
   }
 

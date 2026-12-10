@@ -4,7 +4,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 
 from auth import AuthenticatedUser, get_current_user
-from config import GEMINI_MODEL, get_gemini_client, get_supabase, has_gemini_key
+from config import GEMINI_MODEL, get_gemini_client, get_supabase, has_gemini_key, raise_if_personal_key_error
 from schemas.equipment import (
     EquipmentDisambiguateCandidate,
     EquipmentDisambiguateRequest,
@@ -180,6 +180,7 @@ Return a valid JSON array:
                     candidates=candidates,
                 )
         except Exception as exc:
+            raise_if_personal_key_error(exc)
             print(f"Gemini disambiguation fallback: {exc}")
 
     fallback_candidates = [

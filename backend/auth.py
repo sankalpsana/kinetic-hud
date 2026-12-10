@@ -1,9 +1,10 @@
-"""Supabase JWT verification and role-based access control."""
+"""Supabase JWT verification, role-based access control, and per-user Gemini key binding."""
 
 from dataclasses import dataclass
 from typing import Optional
 from fastapi import Depends, Header, HTTPException
-from config import get_supabase
+from config import get_supabase, set_request_gemini_key
+from services.crypto import decrypt_secret, has_encryption_secret
 
 
 @dataclass
@@ -11,6 +12,8 @@ class AuthenticatedUser:
     user_id: str
     email: str
     role: str = "athlete"
+    has_personal_gemini_key: bool = False
+    gemini_key_last4: Optional[str] = None
 
 
 def _extract_bearer_token(authorization: Optional[str]) -> str:
@@ -23,7 +26,7 @@ def _extract_bearer_token(authorization: Optional[str]) -> str:
 
 
 def get_current_user(authorization: Optional[str] = Header(default=None)) -> AuthenticatedUser:
-    """Verify Supabase JWT and resolve authenticated user_id + profile role."""
+    """Verify Supabase JWT, resolve profile role, and bind personal Gemini key if configured."""
     token = _extract_bearer_token(authorization)
     supabase = get_supabase()
 
@@ -60,7 +63,36 @@ def get_current_user(authorization: Optional[str] = Header(default=None)) -> Aut
         # Avoid blocking valid JWT if profile read encounters transient issue
         print(f"Profile lookup note for {user_id}: {exc}")
 
-    return AuthenticatedUser(user_id=user_id, email=email, role=role)
+    has_personal = False
+    last4: Optional[str] = None
+    set_request_gemini_key(None)
+
+    try:
+        key_res = (
+            supabase.table("user_api_keys")
+            .select("gemini_api_key_encrypted, key_last4")
+            .eq("user_id", user_id)
+            .maybe_single()
+            .execute()
+        )
+        if key_res.data and key_res.data.get("gemini_api_key_encrypted"):
+            last4 = key_res.data.get("key_last4")
+            has_personal = True
+            if has_encryption_secret():
+                decrypted = decrypt_secret(key_res.data["gemini_api_key_encrypted"])
+                set_request_gemini_key(decrypted)
+    except Exception as exc:
+        # Hybrid fallback: if personal key lookup/decryption fails, don't block login
+        print(f"Personal Gemini key binding note for {user_id}: {exc}")
+        set_request_gemini_key(None)
+
+    return AuthenticatedUser(
+        user_id=user_id,
+        email=email,
+        role=role,
+        has_personal_gemini_key=has_personal,
+        gemini_key_last4=last4,
+    )
 
 
 def require_reviewer(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:

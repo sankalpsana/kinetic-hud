@@ -83,10 +83,13 @@ It integrates end-to-end personalization across database, backend, and UI:
   - Supports Email + Password sign-in, Sign-up (passing `display_name` metadata consumed by the `handle_new_auth_user()` Postgres trigger), and OTP Magic Link redirecting to `/readiness`.
 - **Athlete Profile (`/profile`):**
   - Linked directly from the clickable initials/person avatar in `HUDHeader.tsx`.
-  - Reads and updates (`GET / PUT /api/profile`) persistent coaching context: `display_name`, `height_cm`, `weight_kg`, `body_fat_pct`, `age`, `sex`, `training_goal` (`hypertrophy`, `fat_loss`, `lean_bulk`, `strength`), `experience_level` (`beginner`, `intermediate`, `advanced`), `weekly_days`, `extra_notes` (injuries, priorities, schedule constraints), plus sign-out.
+  - **Personal Gemini API Key Vault (Hybrid BYOK):** Encrypted server-side storage (`user_api_keys`), allowing athletes to verify, save, or delete a personal Gemini key anytime (falls back to shared key when unset).
+  - **Latest Body Composition Snapshot & Progress Graph (`body_scans`):** Read-only KPI tiles (`Weight`, `SMM`, `Fat Mass`, `Body Fat %` + previous check-in deltas, `BMI`, `BMR`, `WHR`, `ECW Ratio`, `Target Weight / Fat Control`, and expandable Segmental Muscle summary) paired with a multi-series SVG trend chart and check-in history.
+  - **Unified Update Stats / Check-In Section:** Dedicated drawer below the snapshot/graph for logging manual entries or uploading **ACCUNIQ / InBody / DEXA** photos parsed via Gemini Vision (`POST /api/profile/scan-body-comp`) before confirming & syncing to `user_profiles`.
+  - **Coaching Profile & Constraints:** Reads and updates (`GET / PUT /api/profile`) static coaching context (`display_name`, `height_cm`, `age`, `sex`, `training_goal`, `experience_level`, `weekly_days`, `extra_notes`), plus sign-out.
 
 ### 4.2 Train Cockpit (`/readiness`)
-- Pings `/api/health` on mount to warm the Modal container.
+- Pings `/api/health` on mount to warm the Modal container and shows a dismissible optional prompt linking to `/profile` when no personal Gemini key is connected.
 - Fetches latest session (`GET /api/sessions?limit=1`) to display last logged split and suggest the next rotation (`PULL_A -> PUSH_A -> LEGS_A -> PULL_B -> PUSH_B -> LEGS_B`).
 - **Two Planning Modes:**
   1. **Coach Mode (`coach`):**
@@ -133,7 +136,7 @@ It integrates end-to-end personalization across database, backend, and UI:
 
 ## 5. Supabase Database Schema, Triggers & RLS
 
-Migrations: `supabase/migrations/20261209_master_overhaul.sql` & `supabase/migrations/20261209_rls_hardening.sql`.
+Migrations: `supabase/migrations/20261209_master_overhaul.sql`, `supabase/migrations/20261209_rls_hardening.sql`, and `supabase/migrations/20261210_byok_and_body_comp.sql`.
 
 ### 5.1 Tables
 
@@ -141,9 +144,23 @@ Migrations: `supabase/migrations/20261209_master_overhaul.sql` & `supabase/migra
 - `user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE`
 - `role VARCHAR(20) NOT NULL DEFAULT 'athlete' CHECK (role IN ('athlete', 'reviewer'))`
 - `display_name VARCHAR(100)`, `height_cm NUMERIC(5,1)`, `weight_kg NUMERIC(5,1)`, `body_fat_pct NUMERIC(4,1)`, `age INT`, `sex VARCHAR(20)`
+- `smm_kg NUMERIC(5,1)`, `fat_mass_kg NUMERIC(5,1)`, `bmi NUMERIC(4,1)`, `bmr_kcal INT`, `waist_hip_ratio NUMERIC(4,2)`, `tbw_liters NUMERIC(5,1)`, `ecw_liters NUMERIC(5,1)`, `icw_liters NUMERIC(5,1)`, `ecw_ratio NUMERIC(4,3)`, `target_weight_kg NUMERIC(5,1)`, `fat_control_kg NUMERIC(5,1)`, `muscle_control_kg NUMERIC(5,1)`
+- `segmental_muscle_kg JSONB NOT NULL DEFAULT '{}'::jsonb`, `body_type VARCHAR(50)`, `impedance_ohm INT`, `scan_provider VARCHAR(50)`, `latest_scan_at TIMESTAMPTZ`
 - `training_goal VARCHAR(50) DEFAULT 'hypertrophy'`, `experience_level VARCHAR(30) DEFAULT 'intermediate'`, `weekly_days INT DEFAULT 4`
 - `extra_notes TEXT DEFAULT ''`
 - `created_at TIMESTAMPTZ DEFAULT NOW()`, `updated_at TIMESTAMPTZ DEFAULT NOW()`
+
+#### `user_api_keys`
+- `user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE`
+- `gemini_api_key_encrypted TEXT NOT NULL` (Fernet-encrypted via `KEY_ENCRYPTION_SECRET`), `key_last4 VARCHAR(4) NOT NULL`
+- `created_at TIMESTAMPTZ DEFAULT NOW()`, `updated_at TIMESTAMPTZ DEFAULT NOW()`
+- RLS enabled with zero `anon`/`authenticated` policies (service-role backend vault only).
+
+#### `body_scans`
+- `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`, `user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE`
+- `measured_at TIMESTAMPTZ NOT NULL`, `source VARCHAR(40) NOT NULL DEFAULT 'Manual'`
+- Full BIA/DEXA composition snapshot (`weight_kg`, `smm_kg`, `fat_mass_kg`, `body_fat_pct`, `bmi`, `bmr_kcal`, `waist_hip_ratio`, `tbw_liters`, `ecw_liters`, `icw_liters`, `ecw_ratio`, `target_weight_kg`, `fat_control_kg`, `muscle_control_kg`, `segmental_muscle_kg JSONB`, `body_type`, `impedance_ohm`, `notes`, `created_at`)
+- Indexed on `(user_id, measured_at DESC)` with strict `auth.uid() = user_id` RLS.
 
 #### `exercises`
 - `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`
@@ -194,7 +211,7 @@ Migrations: `supabase/migrations/20261209_master_overhaul.sql` & `supabase/migra
   - `on_auth_user_created` (`handle_new_auth_user`): automatically inserts a default `'athlete'` row in `user_profiles` on signup.
   - `trg_prevent_role_self_escalation` (`prevent_role_self_escalation`): blocks non-`service_role` / non-admin updates that attempt to modify `user_profiles.role`.
 - **RLS Policies:**
-  - `user_profiles`, `user_equipment`, `workout_sessions`, `set_logs`: strict `auth.uid() = user_id` (and `EXISTS` via `workout_sessions` for `set_logs`).
+  - `user_profiles`, `user_equipment`, `workout_sessions`, `set_logs`, `body_scans`: strict `auth.uid() = user_id` (and `EXISTS` via `workout_sessions` for `set_logs`); `user_api_keys` is restricted exclusively to `service_role`.
   - `exercises` & `exercise_aliases`: `SELECT` open to `authenticated`; mutations restricted to `reviewer` role (`exercises`) or service-role backend (`exercise_aliases`); legacy public read-write policies dropped.
 
 ---
@@ -206,8 +223,14 @@ All routes except `/api/health` require `Authorization: Bearer <Supabase JWT>`.
 | Domain | Method & Path | Purpose |
 | :--- | :--- | :--- |
 | **Health** | `GET /api/health` | Service status, version (`5.0.0`), Gemini key presence |
-| **Profile** | `GET /api/profile` | Fetch or auto-seed athlete profile |
-| **Profile** | `PUT /api/profile` | Update biometrics, goals, experience, `extra_notes` |
+| **Profile** | `GET /api/profile` | Fetch or auto-seed athlete profile + BYOK key status |
+| **Profile** | `PUT /api/profile` | Update static settings, goals, experience, `extra_notes` |
+| **Profile** | `PUT /api/profile/gemini-key` | Verify & Fernet-encrypt personal Gemini key into `user_api_keys` |
+| **Profile** | `DELETE /api/profile/gemini-key` | Delete personal Gemini key (reverts to shared fallback) |
+| **Profile** | `POST /api/profile/scan-body-comp` | Gemini Vision parser for ACCUNIQ / InBody / DEXA photos |
+| **Profile** | `GET /api/profile/body-scans` | Fetch chronological body-composition scan history |
+| **Profile** | `POST /api/profile/body-scans` | Log body-composition check-in & sync newest snapshot to `user_profiles` |
+| **Profile** | `DELETE /api/profile/body-scans/{id}` | Delete check-in and resync `user_profiles` to new latest scan |
 | **Equipment** | `GET /api/equipment` | Fetch user gear; auto-seeds 12 default items if empty |
 | **Equipment** | `POST /api/equipment` | Upsert single equipment item or batch presets |
 | **Equipment** | `POST /api/equipment/toggle` | Toggle `is_available` for `equipment_tag` |
@@ -236,7 +259,7 @@ All routes except `/api/health` require `Authorization: Bearer <Supabase JWT>`.
 ## 7. AI Coach, Match-or-Create & Auto-Regulation Rules
 
 ### 7.1 Personalized Gemini Coach (`backend/services/coach_ai.py`)
-1. **Context Telemetry Packet:** Assembles `user_profiles` biometrics/notes, only active `user_equipment` (`is_available = true`, enforcing strict equipment constraint), last 7 sessions + Double Progression hints + `muscle_recovery` status, target split (`PULL_A..LEGS_B`), time budget, energy score, and soreness text.
+1. **Context Telemetry Packet:** Assembles `user_profiles` biometrics, full body composition snapshot (`smm_kg`, `fat_mass_kg`, `bmi`, `bmr_kcal`, `ecw_ratio`, `target_weight_kg`, `fat_control_kg`, `segmental_muscle_kg`, recent `body_scans` trend) & extra notes, only active `user_equipment` (`is_available = true`, enforcing strict equipment constraint), last 7 sessions + Double Progression hints + `muscle_recovery` status, target split (`PULL_A..LEGS_B`), time budget, energy score, and soreness text. Coach is instructed to use all body-composition and segmental data holistically **without** diagnosing or prescribing unilateral asymmetry-correction exercises.
 2. **Time-Volume Scaling (`_volume_targets`):**
    - `<= 35 min`: 3–4 exercises (3 if `<30m`, 4 otherwise), 2 working sets each.
    - `40–50 min`: 4–5 exercises (4 if `<=45m`, 5 otherwise), 3 working sets (2 if `energy_score <= 2`).

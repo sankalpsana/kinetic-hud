@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useId } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import HUDHeader from '@/components/layout/HUDHeader';
 import { api } from '@/lib/api';
@@ -24,6 +25,7 @@ export default function ReadinessPage() {
   const [customPlanText, setCustomPlanText] = useState<string>('');
   const [estimatedFinish, setEstimatedFinish] = useState<string>('--:--');
   const [lastSessionInfo, setLastSessionInfo] = useState<string | null>(null);
+  const [showByokPrompt, setShowByokPrompt] = useState<boolean>(false);
   const [pendingReplaceWorkout, setPendingReplaceWorkout] = useState<ActiveWorkoutState | null>(null);
 
   const getExerciseCountBadge = (mins: number) => {
@@ -75,6 +77,18 @@ export default function ReadinessPage() {
         }
       })
       .catch(() => {});
+
+    const dismissKey = `kinetic_hud_byok_prompt_dismissed_${user.id}`;
+    if (!localStorage.getItem(dismissKey)) {
+      api
+        .getProfile()
+        .then((prof) => {
+          if (mounted && prof && !prof.has_gemini_key) {
+            setShowByokPrompt(true);
+          }
+        })
+        .catch(() => {});
+    }
 
     return () => {
       mounted = false;
@@ -216,6 +230,29 @@ export default function ReadinessPage() {
                 <div className="flex items-center gap-2 mt-1 px-3 py-1.5 rounded-lg bg-[#181b25] border border-[#3c4a42]/40 text-[#4edea3] font-metric text-xs">
                   <span className="material-symbols-outlined text-[16px]">sync_alt</span>
                   <span>{lastSessionInfo}</span>
+                </div>
+              )}
+              {showByokPrompt && (
+                <div className="flex items-center justify-between gap-2 mt-1 px-3 py-2 rounded-lg bg-[#181b25] border border-[#ffb95f]/35 text-xs">
+                  <Link href="/profile" className="flex items-center gap-2 text-[#dfe2ef] hover:text-[#4edea3] min-w-0">
+                    <span className="material-symbols-outlined text-[#ffb95f] text-[16px] shrink-0">vpn_key</span>
+                    <span className="font-body text-[11px] truncate">
+                      Optional: Connect your own Gemini API key in <strong className="text-[#4edea3]">Profile</strong>
+                    </span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (user?.id) {
+                        localStorage.setItem(`kinetic_hud_byok_prompt_dismissed_${user.id}`, '1');
+                      }
+                      setShowByokPrompt(false);
+                    }}
+                    className="text-[#86948a] hover:text-[#dfe2ef] shrink-0 p-0.5"
+                    aria-label="Dismiss Gemini key suggestion"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">close</span>
+                  </button>
                 </div>
               )}
             </section>

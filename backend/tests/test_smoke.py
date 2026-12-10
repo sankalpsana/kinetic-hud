@@ -149,6 +149,162 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertEqual([r["set_number"] for r in inserted_set_records], [1, 2, 3])
         self.assertEqual(resp.json()["completed_sets"], 3)
 
+    def test_crypto_and_hybrid_gemini_key_precedence(self):
+        from unittest.mock import patch
+        from cryptography.fernet import Fernet
+        from fastapi import HTTPException
+        from config import (
+            get_gemini_key,
+            is_using_personal_gemini_key,
+            raise_if_personal_key_error,
+            reset_request_gemini_key,
+            set_request_gemini_key,
+        )
+        from services.crypto import decrypt_secret, encrypt_secret
+
+        fernet_key = Fernet.generate_key().decode("utf-8")
+        with patch.dict(os.environ, {"KEY_ENCRYPTION_SECRET": fernet_key, "GEMINI_API_KEY": "shared-key-123"}):
+            token = encrypt_secret("AIzaUserPersonalKey9876")
+            self.assertNotIn("AIzaUserPersonalKey9876", token)
+            self.assertEqual(decrypt_secret(token), "AIzaUserPersonalKey9876")
+
+            reset_request_gemini_key()
+            self.assertFalse(is_using_personal_gemini_key())
+            self.assertEqual(get_gemini_key(), "shared-key-123")
+
+            set_request_gemini_key("AIzaUserPersonalKey9876")
+            self.assertTrue(is_using_personal_gemini_key())
+            self.assertEqual(get_gemini_key(), "AIzaUserPersonalKey9876")
+
+            with self.assertRaises(HTTPException) as ctx:
+                raise_if_personal_key_error(RuntimeError("403 API_KEY_INVALID"))
+            self.assertEqual(ctx.exception.status_code, 400)
+
+            reset_request_gemini_key()
+            # Shared fallback should not raise HTTPException through raise_if_personal_key_error
+            raise_if_personal_key_error(RuntimeError("403 API_KEY_INVALID"))
+
+    def test_body_scan_sanitize_and_profile_sync(self):
+        from services.body_scan import sanitize_parsed_scan, sync_latest_scan_to_profile
+
+        raw = {
+            "source": "ACCUNIQ",
+            "measured_at": "2026-10-16",
+            "weight_kg": "104.2",
+            "smm_kg": "39.8",
+            "fat_mass_kg": "32.6",
+            "body_fat_pct": "31.3",
+            "bmr_kcal": "1918",
+            "ecw_ratio": "0.401",
+            "segmental_muscle_kg": {
+                "left_arm": "3.52",
+                "right_arm": "3.57",
+                "trunk": "32.57",
+                "left_leg": "11.09",
+                "right_leg": "10.32",
+            },
+        }
+        cleaned = sanitize_parsed_scan(raw)
+        self.assertEqual(cleaned["source"], "ACCUNIQ")
+        self.assertEqual(cleaned["smm_kg"], 39.8)
+        self.assertEqual(cleaned["bmr_kcal"], 1918)
+        self.assertEqual(cleaned["segmental_muscle_kg"]["left_leg"], 11.09)
+
+        upserted = []
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "body_scans":
+                tbl.select.return_value.eq.return_value.order.return_value.order.return_value.limit.return_value.execute.return_value.data = [
+                    {
+                        "id": "scan-1",
+                        "source": "ACCUNIQ",
+                        "measured_at": "2026-10-16T08:36:44+00:00",
+                        "weight_kg": 104.2,
+                        "smm_kg": 39.8,
+                        "fat_mass_kg": 32.6,
+                        "body_fat_pct": 31.3,
+                        "segmental_muscle_kg": cleaned["segmental_muscle_kg"],
+                    }
+                ]
+            elif name == "user_profiles":
+                def capture_upsert(payload, on_conflict=None):
+                    upserted.append(payload)
+                    m = MagicMock()
+                    m.execute.return_value.data = [payload]
+                    return m
+
+                tbl.upsert.side_effect = capture_upsert
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+        synced = sync_latest_scan_to_profile(mock_sb, "user-123")
+        self.assertIsNotNone(synced)
+        self.assertEqual(upserted[0]["smm_kg"], 39.8)
+        self.assertEqual(upserted[0]["scan_provider"], "ACCUNIQ")
+
+    def test_coach_ai_includes_body_comp_without_imbalance_prescription(self):
+        import asyncio
+        from unittest.mock import patch
+        from schemas.routine import RoutineGenerateRequest
+        from services.coach_ai import generate_personalized_routine
+
+        captured_prompts = []
+
+        class DummyResp:
+            text = '{"split_name":"Legs Day A","focus_subtitle":"Quads","coach_rationale":"Ok","adjustment_summary":"Ok","exercises":[{"name":"Leg Press","primary_muscle":"Quadriceps","equipment_tag":"leg_press","sets":3,"target_reps":"8-10","target_weight_kg":100,"rest_seconds":120}]}'
+
+        class DummyModels:
+            def generate_content(self, model, contents, config):
+                captured_prompts.append(contents)
+                return DummyResp()
+
+        class DummyGemini:
+            models = DummyModels()
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "user_profiles":
+                tbl.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = {
+                    "user_id": "u1",
+                    "smm_kg": 39.8,
+                    "fat_mass_kg": 32.6,
+                    "ecw_ratio": 0.401,
+                    "segmental_muscle_kg": {"left_leg": 11.09, "right_leg": 10.32},
+                }
+            elif name == "user_equipment":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = [
+                    {"equipment_tag": "leg_press", "display_name": "45 Leg Press", "is_available": True}
+                ]
+            elif name == "workout_sessions":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "body_scans":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = [
+                    {"measured_at": "2026-10-16", "source": "ACCUNIQ", "weight_kg": 104.2, "smm_kg": 39.8, "fat_mass_kg": 32.6, "body_fat_pct": 31.3}
+                ]
+            elif name == "exercises":
+                tbl.select.return_value.execute.return_value.data = [
+                    {"id": "11111111-1111-1111-1111-111111111111", "canonical_name": "Leg Press", "primary_muscle": "Quadriceps", "equipment_tag": "leg_press"}
+                ]
+            elif name == "exercise_aliases":
+                tbl.select.return_value.execute.return_value.data = []
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+
+        req = RoutineGenerateRequest(time_minutes=45, energy_score=4, split_type="LEGS_A")
+        with patch("services.coach_ai.has_gemini_key", return_value=True), patch(
+            "services.coach_ai.get_gemini_client", return_value=DummyGemini()
+        ):
+            res = asyncio.run(generate_personalized_routine(mock_sb, "u1", req))
+
+        self.assertEqual(len(captured_prompts), 1)
+        self.assertIn('"smm_kg": 39.8', captured_prompts[0])
+        self.assertIn("DO NOT diagnose left-vs-right muscle imbalances", captured_prompts[0])
+        self.assertEqual(len(res.exercises), 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
