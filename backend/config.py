@@ -14,7 +14,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 load_dotenv(BASE_DIR / ".env")
 
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 
 _request_gemini_key: ContextVar[Optional[str]] = ContextVar("request_gemini_key", default=None)
 _using_personal_gemini_key: ContextVar[bool] = ContextVar("using_personal_gemini_key", default=False)
