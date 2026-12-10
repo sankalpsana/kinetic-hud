@@ -43,6 +43,7 @@ function todayDateStr(): string {
 
 export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckInSectionProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isOpen, setIsOpen] = useState<boolean>(false);
 
   const [source, setSource] = useState<string>('Manual');
   const [measuredDate, setMeasuredDate] = useState<string>(todayDateStr);
@@ -208,6 +209,7 @@ export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckIn
       });
       onScanLogged(res.scan, res.profile, lastStaticHints);
       resetForm();
+      setIsOpen(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to log body-composition check-in.');
     } finally {
@@ -216,54 +218,70 @@ export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckIn
   };
 
   return (
-    <section className="bg-[#181b25] rounded-xl p-4 border border-[#4edea3]/30 space-y-3">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-[#4edea3] text-[20px]">add_chart</span>
-          <div>
+    <section className="bg-[#181b25] rounded-xl border border-[#4edea3]/30 overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setIsOpen((v) => !v)}
+        aria-expanded={isOpen}
+        className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-[#1c1f29] transition-colors"
+      >
+        <div className="flex items-start gap-2 min-w-0">
+          <span className="material-symbols-outlined text-[#4edea3] text-[20px] shrink-0 mt-0.5">
+            add_chart
+          </span>
+          <div className="min-w-0">
             <h2 className="font-headline text-[16px] font-semibold text-[#dfe2ef]">
               Update Stats / Log Check-In
             </h2>
             <p className="font-body text-[11px] text-[#86948a]">
-              Log manually or scan an ACCUNIQ, InBody, or DEXA printout to populate metrics &amp; trend chart.
+              Log manually or scan an ACCUNIQ, InBody, or DEXA printout
             </p>
           </div>
         </div>
-      </div>
-
-      {/* Photo Scanner Trigger */}
-      <div className="p-3 rounded-xl bg-[#0f131c] border border-[#2b3548] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5">
-          <span className="material-symbols-outlined text-[#ffb95f] text-[22px]">document_scanner</span>
-          <div>
-            <span className="font-headline text-xs font-bold text-[#dfe2ef] block">
-              Scan Body Composition Report
-            </span>
-            <span className="font-body text-[11px] text-[#86948a]">
-              Upload rotated thermal slip or DEXA sheet photo (Gemini Vision)
-            </span>
-          </div>
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          onChange={handlePhotoUpload}
-          className="hidden"
-        />
-        <button
-          type="button"
-          disabled={isScanning}
-          onClick={() => fileInputRef.current?.click()}
-          className="px-3.5 py-2 rounded-lg bg-[#ffb95f] hover:bg-[#ee9800] text-[#1f1300] font-headline text-xs font-bold uppercase flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60"
+        <span
+          className={`material-symbols-outlined text-[20px] text-[#4edea3] shrink-0 transition-transform ${
+            isOpen ? 'rotate-180' : ''
+          }`}
         >
-          <span className="material-symbols-outlined text-[16px]">
-            {isScanning ? 'progress_activity' : 'photo_camera'}
-          </span>
-          <span>{isScanning ? 'Reading Scan...' : 'Upload Scan Photo'}</span>
-        </button>
-      </div>
+          expand_more
+        </span>
+      </button>
+
+      {isOpen && (
+        <div className="px-4 pb-4 pt-3 border-t border-[#1F2937] space-y-3">
+          {/* Photo Scanner Trigger */}
+          <div className="p-3 rounded-xl bg-[#0f131c] border border-[#2b3548] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-[#ffb95f] text-[22px]">document_scanner</span>
+              <div>
+                <span className="font-headline text-xs font-bold text-[#dfe2ef] block">
+                  Scan Body Composition Report
+                </span>
+                <span className="font-body text-[11px] text-[#86948a]">
+                  Upload rotated thermal slip or DEXA sheet photo (Gemini Vision)
+                </span>
+              </div>
+            </div>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handlePhotoUpload}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={isScanning}
+              onClick={() => fileInputRef.current?.click()}
+              className="px-3.5 py-2 rounded-lg bg-[#ffb95f] hover:bg-[#ee9800] text-[#1f1300] font-headline text-xs font-bold uppercase flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                {isScanning ? 'progress_activity' : 'photo_camera'}
+              </span>
+              <span>{isScanning ? 'Reading Scan...' : 'Upload Scan Photo'}</span>
+            </button>
+          </div>
 
       {scanBanner && (
         <div className="p-2.5 rounded-lg bg-[#003824] border border-[#4edea3]/60 text-[11px] font-body text-[#4edea3]">
@@ -503,6 +521,8 @@ export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckIn
         <span className="material-symbols-outlined text-[18px]">check_circle</span>
         <span>{isLogging ? 'Saving Check-In...' : 'Log Check-In & Update Stats'}</span>
       </button>
+        </div>
+      )}
     </section>
   );
 }

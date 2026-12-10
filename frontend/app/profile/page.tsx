@@ -19,15 +19,30 @@ function formatDelta(current?: number | null, prev?: number | null, unit = ''): 
   return `${diff > 0 ? '+' : ''}${diff}${unit}`;
 }
 
+const GOAL_LABELS: Record<string, string> = {
+  hypertrophy: 'Hypertrophy',
+  lean_bulk: 'Lean Bulk',
+  fat_loss: 'Fat Loss (Cut)',
+  strength: 'Strength + Size',
+};
+
+function formatTitle(value?: string | null, fallback = '--'): string {
+  if (!value) return fallback;
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 export default function ProfilePage() {
   const router = useRouter();
   const { user, authLoading } = useSupabaseAuth(true);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [coachingDraft, setCoachingDraft] = useState<Partial<UserProfile>>({});
   const [scans, setScans] = useState<BodyScan[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showSegmental, setShowSegmental] = useState(false);
+  const [showProgressGraph, setShowProgressGraph] = useState(false);
+  const [isEditingCoaching, setIsEditingCoaching] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -75,6 +90,30 @@ export default function ProfilePage() {
   const snapFatMass = profile?.fat_mass_kg ?? latestScan?.fat_mass_kg ?? null;
   const snapPbf = profile?.body_fat_pct ?? latestScan?.body_fat_pct ?? null;
   const seg = profile?.segmental_muscle_kg || latestScan?.segmental_muscle_kg || null;
+  const hasSegValues = Boolean(seg && Object.values(seg).some((v) => v != null));
+  const hasClinicalMetrics = Boolean(
+    profile &&
+      (profile.bmi != null ||
+        profile.bmr_kcal != null ||
+        profile.waist_hip_ratio != null ||
+        profile.ecw_ratio != null)
+  );
+  const providerLabel = profile?.scan_provider || latestScan?.source || null;
+
+  const handleStartEditCoaching = () => {
+    if (!profile) return;
+    setCoachingDraft({
+      display_name: profile.display_name || '',
+      height_cm: profile.height_cm ?? null,
+      age: profile.age ?? null,
+      sex: profile.sex || '',
+      training_goal: profile.training_goal || 'hypertrophy',
+      experience_level: profile.experience_level || 'intermediate',
+      weekly_days: profile.weekly_days ?? 4,
+      extra_notes: profile.extra_notes || '',
+    });
+    setIsEditingCoaching(true);
+  };
 
   const handleSaveCoachingSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,16 +122,17 @@ export default function ProfilePage() {
     setErrorMsg(null);
     try {
       const updated = await api.updateProfile({
-        display_name: profile.display_name || undefined,
-        height_cm: profile.height_cm ?? undefined,
-        age: profile.age ?? undefined,
-        sex: profile.sex || undefined,
-        training_goal: profile.training_goal || undefined,
-        experience_level: profile.experience_level || undefined,
-        weekly_days: profile.weekly_days ?? undefined,
-        extra_notes: profile.extra_notes ?? '',
+        display_name: coachingDraft.display_name || undefined,
+        height_cm: coachingDraft.height_cm ?? undefined,
+        age: coachingDraft.age ?? undefined,
+        sex: coachingDraft.sex || undefined,
+        training_goal: coachingDraft.training_goal || undefined,
+        experience_level: coachingDraft.experience_level || undefined,
+        weekly_days: coachingDraft.weekly_days ?? undefined,
+        extra_notes: coachingDraft.extra_notes ?? '',
       });
       setProfile(updated);
+      setIsEditingCoaching(false);
       showToast('Coaching settings & profile notes saved.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save coaching settings');
@@ -162,23 +202,16 @@ export default function ProfilePage() {
         ) : profile ? (
           <div className="flex flex-col space-y-4">
             {/* 1. Account Summary */}
-            <section className="bg-[#1c1f29] rounded-xl p-4 border border-[#1F2937] flex items-center justify-between">
-              <div>
-                <span className="font-metric text-[10px] text-[#4edea3] uppercase tracking-wider font-bold">
+            <section className="bg-[#1c1f29] rounded-xl p-4 border border-[#1F2937] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="font-metric text-[10px] text-[#4edea3] uppercase tracking-wider font-bold block">
                   {profile.role.toUpperCase()} ACCOUNT
                 </span>
-                <h1 className="font-headline text-xl font-bold text-[#dfe2ef]">
+                <h1 className="font-headline text-xl font-bold text-[#dfe2ef] truncate">
                   {profile.display_name || user?.email}
                 </h1>
-                <p className="font-metric text-[11px] text-[#86948a]">{user?.email}</p>
+                <p className="font-metric text-[11px] text-[#86948a] truncate">{user?.email}</p>
               </div>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="px-3 py-1.5 rounded-lg bg-[#262a34] hover:bg-[#3d1f24] text-xs font-metric text-[#ffb4ab] border border-[#353943]"
-              >
-                Sign Out
-              </button>
             </section>
 
             {/* Reviewer Portal Link (strictly visible only for role === 'reviewer') */}
@@ -215,18 +248,7 @@ export default function ProfilePage() {
               </div>
             )}
 
-            {/* 2. Personal Gemini API Key Vault (Hybrid BYOK) */}
-            <GeminiKeyVaultCard
-              hasKey={Boolean(profile.has_gemini_key)}
-              last4={profile.gemini_key_last4}
-              onStatusChange={(hasKey, last4) =>
-                setProfile((prev) =>
-                  prev ? { ...prev, has_gemini_key: hasKey, gemini_key_last4: last4 } : prev
-                )
-              }
-            />
-
-            {/* 3. Latest Body Composition Snapshot (Read-Only Telemetry) */}
+            {/* 2. Latest Body Composition Snapshot + Collapsible Clinical Metrics & Progress Graph */}
             <section className="bg-[#181b25] rounded-xl p-4 border border-[#1F2937] space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -235,9 +257,9 @@ export default function ProfilePage() {
                     Latest Body Composition
                   </h2>
                 </div>
-                {profile.scan_provider && (
+                {providerLabel && (
                   <span className="px-2 py-0.5 rounded bg-[#262a34] font-metric text-[10px] text-[#4edea3] uppercase border border-[#3c4a42]/50">
-                    {profile.scan_provider}
+                    {providerLabel}
                   </span>
                 )}
               </div>
@@ -295,31 +317,8 @@ export default function ProfilePage() {
                 ))}
               </div>
 
-              {(profile.bmi != null ||
-                profile.bmr_kcal != null ||
-                profile.ecw_ratio != null ||
-                profile.target_weight_kg != null) && (
+              {(profile.target_weight_kg != null || profile.fat_control_kg != null) && (
                 <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-metric text-[#bbcabf]">
-                  {profile.bmi != null && (
-                    <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
-                      BMI {profile.bmi}
-                    </span>
-                  )}
-                  {profile.bmr_kcal != null && (
-                    <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
-                      BMR {profile.bmr_kcal} kcal
-                    </span>
-                  )}
-                  {profile.waist_hip_ratio != null && (
-                    <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
-                      WHR {profile.waist_hip_ratio}
-                    </span>
-                  )}
-                  {profile.ecw_ratio != null && (
-                    <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
-                      ECW {profile.ecw_ratio}
-                    </span>
-                  )}
                   {profile.target_weight_kg != null && (
                     <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34] text-[#4edea3]">
                       Target {profile.target_weight_kg}kg
@@ -334,177 +333,375 @@ export default function ProfilePage() {
                 </div>
               )}
 
-              {seg && Object.values(seg).some((v) => v != null) && (
+              {(hasClinicalMetrics || hasSegValues) && (
                 <div className="pt-1">
                   <button
                     type="button"
                     onClick={() => setShowSegmental((v) => !v)}
+                    aria-expanded={showSegmental}
                     className="text-[11px] font-metric text-[#86948a] hover:text-[#4edea3] flex items-center gap-1"
                   >
-                    <span className="material-symbols-outlined text-[15px]">
-                      {showSegmental ? 'expand_less' : 'expand_more'}
+                    <span
+                      className={`material-symbols-outlined text-[15px] transition-transform ${
+                        showSegmental ? 'rotate-180' : ''
+                      }`}
+                    >
+                      expand_more
                     </span>
-                    <span>Segmental Muscle Mass (Holistic Context)</span>
+                    <span>Segmental &amp; Clinical Metrics</span>
                   </button>
                   {showSegmental && (
-                    <div className="grid grid-cols-5 gap-1.5 mt-2 font-metric text-[10px]">
-                      {[
-                        ['L Arm', seg.left_arm],
-                        ['R Arm', seg.right_arm],
-                        ['Trunk', seg.trunk],
-                        ['L Leg', seg.left_leg],
-                        ['R Leg', seg.right_leg],
-                      ].map(([lbl, val]) => (
-                        <div
-                          key={String(lbl)}
-                          className="p-2 rounded bg-[#0f131c] border border-[#262a34] text-center"
-                        >
-                          <div className="text-[#86948a] uppercase">{lbl}</div>
-                          <div className="text-[#dfe2ef] font-bold mt-0.5">
-                            {val != null ? `${val}kg` : '--'}
-                          </div>
+                    <div className="space-y-2 mt-2">
+                      {hasClinicalMetrics && (
+                        <div className="flex flex-wrap gap-2 text-[11px] font-metric text-[#bbcabf]">
+                          {profile.bmi != null && (
+                            <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
+                              BMI {profile.bmi}
+                            </span>
+                          )}
+                          {profile.bmr_kcal != null && (
+                            <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
+                              BMR {profile.bmr_kcal} kcal
+                            </span>
+                          )}
+                          {profile.waist_hip_ratio != null && (
+                            <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
+                              WHR {profile.waist_hip_ratio}
+                            </span>
+                          )}
+                          {profile.ecw_ratio != null && (
+                            <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
+                              ECW {profile.ecw_ratio}
+                            </span>
+                          )}
                         </div>
-                      ))}
+                      )}
+                      {hasSegValues && seg && (
+                        <div className="grid grid-cols-5 gap-1.5 font-metric text-[10px]">
+                          {[
+                            ['L Arm', seg.left_arm],
+                            ['R Arm', seg.right_arm],
+                            ['Trunk', seg.trunk],
+                            ['L Leg', seg.left_leg],
+                            ['R Leg', seg.right_leg],
+                          ].map(([lbl, val]) => (
+                            <div
+                              key={String(lbl)}
+                              className="p-2 rounded bg-[#0f131c] border border-[#262a34] text-center"
+                            >
+                              <div className="text-[#86948a] uppercase">{lbl}</div>
+                              <div className="text-[#dfe2ef] font-bold mt-0.5">
+                                {val != null ? `${val}kg` : '--'}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               )}
+
+              {/* Embedded Progress Graph Drawer */}
+              <div className="pt-2 border-t border-[#1F2937]">
+                <button
+                  type="button"
+                  onClick={() => setShowProgressGraph((v) => !v)}
+                  aria-expanded={showProgressGraph}
+                  className="w-full py-2 px-3 rounded-lg bg-[#0f131c] hover:bg-[#1c1f29] border border-[#262a34] hover:border-[#4edea3] flex items-center justify-between gap-2 text-left transition-all"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="material-symbols-outlined text-[#4edea3] text-[17px] shrink-0">
+                      show_chart
+                    </span>
+                    <span className="font-headline text-xs font-semibold text-[#dfe2ef] shrink-0">
+                      {showProgressGraph ? 'Hide Progress Graph' : 'View Progress Graph'}
+                    </span>
+                    <span className="font-metric text-[10px] text-[#86948a] uppercase truncate">
+                      • {scans.length} check-in{scans.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <span
+                    className={`material-symbols-outlined text-[18px] text-[#4edea3] shrink-0 transition-transform ${
+                      showProgressGraph ? 'rotate-180' : ''
+                    }`}
+                  >
+                    expand_more
+                  </span>
+                </button>
+
+                {showProgressGraph && (
+                  <div className="pt-3">
+                    <BodyCompProgressChart embedded scans={scans} onDeleteScan={handleDeleteScan} />
+                  </div>
+                )}
+              </div>
             </section>
 
-            {/* 4. Body Composition Progress Graph & Scan History */}
-            <BodyCompProgressChart scans={scans} onDeleteScan={handleDeleteScan} />
-
-            {/* 5. Dedicated Update Stats / Log Check-In (Manual + Scan Photo) */}
+            {/* 3. Update Stats / Log Check-In (Collapsed by Default) */}
             <BodyCompCheckInSection onScanLogged={handleScanLogged} />
 
-            {/* 6. Static Identity & Coaching Settings */}
-            <form
-              onSubmit={handleSaveCoachingSettings}
-              className="bg-[#181b25] rounded-xl p-4 border border-[#1F2937] space-y-3"
-            >
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#ffb95f] text-[18px]">psychology</span>
-                <h2 className="font-headline text-[16px] font-semibold text-[#dfe2ef]">
-                  Coaching Profile &amp; Constraints
-                </h2>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="col-span-2 flex flex-col gap-1">
-                  <label className="font-metric text-[10px] text-[#86948a] uppercase">Display Name</label>
-                  <input
-                    type="text"
-                    value={profile.display_name || ''}
-                    onChange={(e) => setProfile({ ...profile, display_name: e.target.value })}
-                    className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
-                  />
+            {/* 4. Coaching Profile & Constraints (Read-Only Info Panel by default; Edit Mode on click) */}
+            <section className="bg-[#181b25] rounded-xl p-4 border border-[#1F2937] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="material-symbols-outlined text-[#ffb95f] text-[18px] shrink-0">
+                    psychology
+                  </span>
+                  <h2 className="font-headline text-[16px] font-semibold text-[#dfe2ef]">
+                    Coaching Profile &amp; Constraints
+                  </h2>
                 </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className="font-metric text-[10px] text-[#86948a] uppercase">Height (cm)</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    value={profile.height_cm ?? ''}
-                    onChange={(e) =>
-                      setProfile({ ...profile, height_cm: e.target.value ? Number(e.target.value) : null })
-                    }
-                    placeholder="181"
-                    className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm font-metric text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label className="font-metric text-[10px] text-[#86948a] uppercase">Age</label>
-                  <input
-                    type="number"
-                    value={profile.age ?? ''}
-                    onChange={(e) =>
-                      setProfile({ ...profile, age: e.target.value ? Number(e.target.value) : null })
-                    }
-                    placeholder="23"
-                    className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm font-metric text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
-                  />
-                </div>
-
-                <div className="col-span-2 flex flex-col gap-1">
-                  <label className="font-metric text-[10px] text-[#86948a] uppercase">Sex</label>
-                  <select
-                    value={profile.sex || ''}
-                    onChange={(e) => setProfile({ ...profile, sex: e.target.value })}
-                    className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                {!isEditingCoaching && (
+                  <button
+                    type="button"
+                    onClick={handleStartEditCoaching}
+                    className="px-3 py-1.5 rounded-lg bg-[#262a34] hover:bg-[#31353f] border border-[#353943] text-xs font-medium text-[#dfe2ef] flex items-center gap-1.5 shrink-0"
                   >
-                    <option value="">Prefer not to specify</option>
-                    <option value="male">Male</option>
-                    <option value="female">Female</option>
-                    <option value="other">Other</option>
-                  </select>
-                </div>
+                    <span className="material-symbols-outlined text-[#4edea3] text-[15px]">edit</span>
+                    <span>Edit</span>
+                  </button>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="flex flex-col gap-1">
-                  <label className="font-metric text-[10px] text-[#86948a] uppercase">Goal</label>
-                  <select
-                    value={profile.training_goal || 'hypertrophy'}
-                    onChange={(e) => setProfile({ ...profile, training_goal: e.target.value })}
-                    className="h-10 px-2.5 rounded-lg bg-[#0f131c] border border-[#2b3548] text-xs text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
-                  >
-                    <option value="hypertrophy">Hypertrophy</option>
-                    <option value="lean_bulk">Lean Bulk</option>
-                    <option value="fat_loss">Fat Loss (Cut)</option>
-                    <option value="strength">Strength + Size</option>
-                  </select>
+              {!isEditingCoaching ? (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2.5 rounded-lg bg-[#0f131c] border border-[#262a34] space-y-0.5">
+                      <div className="font-metric text-[10px] text-[#86948a] uppercase">Height</div>
+                      <div className="text-sm font-metric font-semibold text-[#dfe2ef]">
+                        {profile.height_cm != null ? `${profile.height_cm} cm` : '--'}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-[#0f131c] border border-[#262a34] space-y-0.5">
+                      <div className="font-metric text-[10px] text-[#86948a] uppercase">Age</div>
+                      <div className="text-sm font-metric font-semibold text-[#dfe2ef]">
+                        {profile.age != null ? profile.age : '--'}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-[#0f131c] border border-[#262a34] space-y-0.5">
+                      <div className="font-metric text-[10px] text-[#86948a] uppercase">Sex</div>
+                      <div className="text-sm font-body font-semibold text-[#dfe2ef]">
+                        {formatTitle(profile.sex)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2.5 rounded-lg bg-[#0f131c] border border-[#262a34] space-y-0.5">
+                      <div className="font-metric text-[10px] text-[#86948a] uppercase">Goal</div>
+                      <div className="text-xs font-semibold text-[#4edea3]">
+                        {GOAL_LABELS[profile.training_goal || 'hypertrophy'] ||
+                          formatTitle(profile.training_goal, 'Hypertrophy')}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-[#0f131c] border border-[#262a34] space-y-0.5">
+                      <div className="font-metric text-[10px] text-[#86948a] uppercase">Level</div>
+                      <div className="text-xs font-semibold text-[#dfe2ef]">
+                        {formatTitle(profile.experience_level, 'Intermediate')}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-[#0f131c] border border-[#262a34] space-y-0.5">
+                      <div className="font-metric text-[10px] text-[#86948a] uppercase">Days / Wk</div>
+                      <div className="text-xs font-metric font-semibold text-[#ffb95f]">
+                        {profile.weekly_days ?? 4}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-[#0f131c] border border-[#262a34] space-y-1">
+                    <div className="font-metric text-[10px] text-[#86948a] uppercase">
+                      Persistent Extra Notes for Gemini Coach
+                    </div>
+                    <p className="text-xs font-body text-[#bbcabf] whitespace-pre-line">
+                      {profile.extra_notes?.trim()
+                        ? profile.extra_notes
+                        : 'No custom coaching notes added yet.'}
+                    </p>
+                  </div>
                 </div>
+              ) : (
+                <form onSubmit={handleSaveCoachingSettings} className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="col-span-2 flex flex-col gap-1">
+                      <label className="font-metric text-[10px] text-[#86948a] uppercase">
+                        Display Name
+                      </label>
+                      <input
+                        type="text"
+                        value={coachingDraft.display_name || ''}
+                        onChange={(e) =>
+                          setCoachingDraft({ ...coachingDraft, display_name: e.target.value })
+                        }
+                        className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                      />
+                    </div>
 
-                <div className="flex flex-col gap-1">
-                  <label className="font-metric text-[10px] text-[#86948a] uppercase">Experience</label>
-                  <select
-                    value={profile.experience_level || 'intermediate'}
-                    onChange={(e) => setProfile({ ...profile, experience_level: e.target.value })}
-                    className="h-10 px-2.5 rounded-lg bg-[#0f131c] border border-[#2b3548] text-xs text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
-                  >
-                    <option value="beginner">Beginner</option>
-                    <option value="intermediate">Intermediate</option>
-                    <option value="advanced">Advanced</option>
-                  </select>
-                </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="font-metric text-[10px] text-[#86948a] uppercase">
+                        Height (cm)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        value={coachingDraft.height_cm ?? ''}
+                        onChange={(e) =>
+                          setCoachingDraft({
+                            ...coachingDraft,
+                            height_cm: e.target.value ? Number(e.target.value) : null,
+                          })
+                        }
+                        placeholder="181"
+                        className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm font-metric text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                      />
+                    </div>
 
-                <div className="flex flex-col gap-1">
-                  <label className="font-metric text-[10px] text-[#86948a] uppercase">Days / Week</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={7}
-                    value={profile.weekly_days ?? 4}
-                    onChange={(e) => setProfile({ ...profile, weekly_days: Number(e.target.value) || 4 })}
-                    className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-xs font-metric text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
-                  />
-                </div>
-              </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="font-metric text-[10px] text-[#86948a] uppercase">Age</label>
+                      <input
+                        type="number"
+                        value={coachingDraft.age ?? ''}
+                        onChange={(e) =>
+                          setCoachingDraft({
+                            ...coachingDraft,
+                            age: e.target.value ? Number(e.target.value) : null,
+                          })
+                        }
+                        placeholder="23"
+                        className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm font-metric text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                      />
+                    </div>
 
-              <div className="flex flex-col gap-1">
-                <label className="font-metric text-[10px] text-[#86948a] uppercase">
-                  Persistent Extra Notes for Gemini Coach
-                </label>
-                <textarea
-                  rows={4}
-                  value={profile.extra_notes || ''}
-                  onChange={(e) => setProfile({ ...profile, extra_notes: e.target.value })}
-                  placeholder="e.g., Mild left shoulder impingement on upright rows, prioritize upper chest and side delts, prefer cable isolations over free-weight skullcrushers."
-                  className="w-full p-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm text-[#dfe2ef] placeholder-[#656f7d] focus:outline-none focus:border-[#4edea3] resize-none"
-                />
-              </div>
+                    <div className="col-span-2 flex flex-col gap-1">
+                      <label className="font-metric text-[10px] text-[#86948a] uppercase">Sex</label>
+                      <select
+                        value={coachingDraft.sex || ''}
+                        onChange={(e) =>
+                          setCoachingDraft({ ...coachingDraft, sex: e.target.value })
+                        }
+                        className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                      >
+                        <option value="">Prefer not to specify</option>
+                        <option value="male">Male</option>
+                        <option value="female">Female</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </div>
+                  </div>
 
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="flex flex-col gap-1">
+                      <label className="font-metric text-[10px] text-[#86948a] uppercase">Goal</label>
+                      <select
+                        value={coachingDraft.training_goal || 'hypertrophy'}
+                        onChange={(e) =>
+                          setCoachingDraft({ ...coachingDraft, training_goal: e.target.value })
+                        }
+                        className="h-10 px-2.5 rounded-lg bg-[#0f131c] border border-[#2b3548] text-xs text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                      >
+                        <option value="hypertrophy">Hypertrophy</option>
+                        <option value="lean_bulk">Lean Bulk</option>
+                        <option value="fat_loss">Fat Loss (Cut)</option>
+                        <option value="strength">Strength + Size</option>
+                      </select>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label className="font-metric text-[10px] text-[#86948a] uppercase">
+                        Experience
+                      </label>
+                      <select
+                        value={coachingDraft.experience_level || 'intermediate'}
+                        onChange={(e) =>
+                          setCoachingDraft({ ...coachingDraft, experience_level: e.target.value })
+                        }
+                        className="h-10 px-2.5 rounded-lg bg-[#0f131c] border border-[#2b3548] text-xs text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                      >
+                        <option value="beginner">Beginner</option>
+                        <option value="intermediate">Intermediate</option>
+                        <option value="advanced">Advanced</option>
+                      </select>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label className="font-metric text-[10px] text-[#86948a] uppercase">
+                        Days / Week
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={7}
+                        value={coachingDraft.weekly_days ?? 4}
+                        onChange={(e) =>
+                          setCoachingDraft({
+                            ...coachingDraft,
+                            weekly_days: Number(e.target.value) || 4,
+                          })
+                        }
+                        className="h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-xs font-metric text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label className="font-metric text-[10px] text-[#86948a] uppercase">
+                      Persistent Extra Notes for Gemini Coach
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={coachingDraft.extra_notes || ''}
+                      onChange={(e) =>
+                        setCoachingDraft({ ...coachingDraft, extra_notes: e.target.value })
+                      }
+                      placeholder="e.g., Mild left shoulder impingement on upright rows, prioritize upper chest and side delts, prefer cable isolations over free-weight skullcrushers."
+                      className="w-full p-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-sm text-[#dfe2ef] placeholder-[#656f7d] focus:outline-none focus:border-[#4edea3] resize-none"
+                    />
+                  </div>
+
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="flex-1 h-11 rounded-xl bg-[#4edea3] hover:bg-[#10b981] text-[#002919] font-headline text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                    >
+                      <span className="material-symbols-outlined text-[17px]">save</span>
+                      <span>{saving ? 'Saving Settings...' : 'Save Coaching Settings'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setIsEditingCoaching(false)}
+                      className="px-4 h-11 rounded-xl bg-[#262a34] hover:bg-[#31353f] border border-[#353943] text-xs font-medium text-[#bbcabf] disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
+
+            {/* 5. Personal Gemini API Key Vault (Compact Collapsible above Sign Out) */}
+            <GeminiKeyVaultCard
+              hasKey={Boolean(profile.has_gemini_key)}
+              last4={profile.gemini_key_last4}
+              onStatusChange={(hasKey, last4) =>
+                setProfile((prev) =>
+                  prev ? { ...prev, has_gemini_key: hasKey, gemini_key_last4: last4 } : prev
+                )
+              }
+            />
+
+            {/* 6. Sign Out (Bottom of Screen) */}
+            <section className="pt-1 pb-1">
               <button
-                type="submit"
-                disabled={saving}
-                className="w-full h-11 rounded-xl bg-[#262a34] hover:bg-[#31353f] border border-[#4edea3]/50 text-[#4edea3] font-headline text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                type="button"
+                onClick={handleSignOut}
+                className="w-full h-11 rounded-xl bg-[#262a34] hover:bg-[#3d1f24] border border-[#353943] text-xs font-metric font-bold uppercase tracking-wider text-[#ffb4ab] flex items-center justify-center gap-2 transition-all"
               >
-                <span className="material-symbols-outlined text-[17px]">save</span>
-                <span>{saving ? 'Saving Settings...' : 'Save Coaching Settings'}</span>
+                <span className="material-symbols-outlined text-[17px]">logout</span>
+                <span>Sign Out</span>
               </button>
-            </form>
+            </section>
           </div>
         ) : null}
       </main>

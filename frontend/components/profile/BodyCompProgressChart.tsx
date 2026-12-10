@@ -22,6 +22,7 @@ const SERIES_OPTIONS: SeriesConfig[] = [
 interface BodyCompProgressChartProps {
   scans: BodyScan[];
   onDeleteScan?: (scanId: string) => Promise<void>;
+  embedded?: boolean;
 }
 
 function formatShortDate(iso: string): string {
@@ -33,6 +34,7 @@ function formatShortDate(iso: string): string {
 export default function BodyCompProgressChart({
   scans,
   onDeleteScan,
+  embedded = false,
 }: BodyCompProgressChartProps) {
   const [activeMetrics, setActiveMetrics] = useState<MetricKey[]>(['weight_kg', 'smm_kg', 'fat_mass_kg']);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
@@ -112,21 +114,23 @@ export default function BodyCompProgressChart({
     }
   };
 
-  return (
-    <section className="bg-[#181b25] rounded-xl p-4 border border-[#1F2937] space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-[#4edea3] text-[19px]">show_chart</span>
-          <div>
-            <h2 className="font-headline text-[16px] font-semibold text-[#dfe2ef]">
-              Body Composition Progress
-            </h2>
-            <p className="font-metric text-[10px] text-[#86948a] uppercase">
-              {scans.length} logged check-in{scans.length === 1 ? '' : 's'}
-            </p>
+  const bodyContent = (
+    <div className="space-y-3">
+      {!embedded && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-[#4edea3] text-[19px]">show_chart</span>
+            <div>
+              <h2 className="font-headline text-[16px] font-semibold text-[#dfe2ef]">
+                Body Composition Progress
+              </h2>
+              <p className="font-metric text-[10px] text-[#86948a] uppercase">
+                {scans.length} logged check-in{scans.length === 1 ? '' : 's'}
+              </p>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Metric Series Toggles */}
       <div className="flex flex-wrap gap-1.5">
@@ -350,6 +354,16 @@ export default function BodyCompProgressChart({
           </div>
         </>
       )}
+    </div>
+  );
+
+  if (embedded) {
+    return bodyContent;
+  }
+
+  return (
+    <section className="bg-[#181b25] rounded-xl p-4 border border-[#1F2937]">
+      {bodyContent}
     </section>
   );
 }
