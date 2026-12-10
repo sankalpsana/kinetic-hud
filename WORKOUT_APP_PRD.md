@@ -1,173 +1,273 @@
-# Product Requirement Document (PRD): Adaptive Hypertrophy Engine (Kinetic HUD)
+# Adaptive Hypertrophy & Auto-Regulation Workout App — Master PRD
 
-## 1. Executive Summary & Core Value Proposition
-
-An autonomous, adaptive mobile Progressive Web App (PWA) engineered for strength athletes. The system provides real-time workout auto-regulation (protecting sore joints, adapting to time limits, and calculating double progression) paired with an industrial high-contrast cockpit UI ("Kinetic HUD").
-
----
-
-## 2. Design System: Kinetic HUD Specifications
-
-### Color Tokens (Tailwind & CSS Variables)
-
-- **Canvas / Surface Lowest:** `#0a0e17` / `#0f131c` (Deep Obsidian / Midnight slate)
-- **Container Elevated Surfaces:**
-  - `surface-container-low`: `#181b25`
-  - `surface-container`: `#1c1f29`
-  - `surface-container-high`: `#262a34`
-  - `surface-container-highest`: `#31353f`
-- **Primary Kinetic Accent:** `#4edea3` / `#10b981` (Mint Emerald — progression, completed sets, forward velocity)
-- **Secondary Recovery Accent:** `#ffb95f` / `#ee9800` (Warm Amber — fatigue flags, swaps, rest alerts)
-- **Tertiary / Joint Stress Alert:** `#ff7a73` / `#ffb4ab` (Crimson — physiological soreness, load reduction)
-- **Typography Scale:**
-  - Titles: `Space Grotesk` (SemiBold / Bold)
-  - Telemetry & Metrics: `JetBrains Mono` (Weights, reps, timers, caps labels)
-  - Copy & Cues: `Inter` (Neutral readability)
+**Version:** 5.0 (Kinetic HUD Overhaul & Personalized Gemini Coach)  
+**Target Stack:** Next.js 16 (Vercel) + Thin API Proxy -> FastAPI v5.0.0 on Modal -> Supabase (Auth + PostgreSQL/RLS) + Google Gemini (`gemini-flash-latest`)  
+**UI Concept:** "Kinetic HUD" — Industrial Telemetry Dark-Mode Cockpit  
 
 ---
 
-## 3. System Architecture & The 4 Screen Modules
+## 1. Executive Summary & Core Philosophy
+This application is a context-aware hypertrophy coach, custom-plan visual translator, and progressive-overload training cockpit built around evidence-based biomechanics (lengthened stretch bias, S/A-tier movement stability, strict split hygiene, and zero junk volume).
 
+It integrates end-to-end personalization across database, backend, and UI:
+1. **Authenticated Athlete Context:** Every routine, equipment setup, profile note, and set log is scoped per authenticated user via Supabase JWT verification and PostgreSQL Row-Level Security (RLS).
+2. **Dynamic Readiness & Coach AI (`POST /api/routine/generate`):** Combines athlete biometrics/extra notes (`user_profiles`), active gym inventory (`user_equipment`), last 7 logged sessions + Double Progression verdicts (`workout_sessions`/`set_logs`), daily energy score, time budget, and free-form natural-language soreness text.
+3. **Custom Plan Translator & Match-or-Create (`POST /api/routine/translate` & `POST /api/routine/match`):** Athletes can paste any free-form workout plan and resolve exercises concurrently through a 3-tier **Match-or-Create** pipeline (Alias Cache -> `>= 0.8` Semantic Match -> Gemini Metadata Synthesis + Grounded Asset Lookup + Gemini Vision GIF Frame Scoring).
+4. **Persistent Mid-Workout Cockpit & Logbook CRUD:** Active sessions persist cleanly per user in `localStorage` with a floating `ActiveWorkoutBar` resume banner across tabs, live rest countdown timers, visual form modals, GIF error reporting, full retrospective session/set editing, and a protected `/admin/verify` reviewer portal.
+
+---
+
+## 2. Visual Design System & Color Tokens ("Kinetic HUD")
+
+### 2.1 Color Palette (`frontend/app/globals.css`)
+- **Canvas Background (`--surface`):** `#0f131c` (deep slate cockpit base)
+- **Lowest Container (`--surface-container-lowest`):** `#0a0e17`
+- **Low Container (`--surface-container-low`):** `#181b25` (recessed controls, check-in sections)
+- **Card Surface (`--surface-container`):** `#1c1f29`
+- **Elevated Surface (`--surface-container-high`):** `#262a34`
+- **Highest Surface / Popovers (`--surface-container-highest`):** `#31353f`
+- **Primary Kinetic Emerald (`--primary` / `--primary-container`):** `#4edea3` / `#10b981`
+- **Secondary Recovery Amber (`--secondary` / `--secondary-container`):** `#ffb95f` / `#ee9800`
+- **Tertiary Alert Crimson (`--tertiary`):** `#ff7a73`
+- **Text Hierarchy (`--on-surface`, `--on-surface-variant`, `--outline`):** `#dfe2ef`, `#bbcabf`, `#86948a`
+
+### 2.2 Typography & Iconography (`frontend/app/layout.tsx`)
+- **Display / Headers (`.font-headline`):** `Space Grotesk` (weights 600–700)
+- **Telemetry / Numbers (`.font-metric`):** `JetBrains Mono` (`tabular-nums`) for timers, weights, reps, RPE, volume, and status badges
+- **Body / Copy (`.font-body`):** `Inter` (weights 400–700)
+- **Icons:** Google Material Symbols Outlined
+
+---
+
+## 3. System Architecture & Information Hierarchy
+
+### 3.1 Layered Service Architecture
 ```text
-                    [Mobile PWA Client (Kinetic HUD)]
-   +-------------------+-------------------+-------------------+
-   |                   |                   |                   |
-   v                   v                   v                   v
-[Screen 1:         [Screen 2:          [Screen 3:          [Screen 4:
- Readiness          Active HUD          Equipment           Session Summary
- Check-in]          Set-Logging]        Profiles]           & Feedback]
-   |                   |                   |                   |
-   +-------------------+---------+---------+-------------------+
-                                 | REST API (FastAPI)
-                                 v
-                     [Mediator & Coach Engine]
-             +-------------------+-------------------+
-             |                                       |
-             v                                       v
-  [Gemini 1.5/2.0 Flash]                  [Database: Supabase / Postgres]
-   - Dynamic Auto-Regulation               - pgvector Canonical Matching
-   - Double Progression Logic              - Self-Healing Alias Memory
-   - Movement Substitution Rules           - Equipment State & Set Logs
+[Next.js App Router (Vercel)]
+  ├── Auth & Client State: @supabase/supabase-js JWT + user-scoped localStorage (activeWorkout, equipment cache)
+  ├── Thin Proxy: frontend/app/api/[...path]/route.ts  ──(forwards Authorization: Bearer <JWT>)──▶ [MODAL_API_URL]
+  └── Zero business logic duplicated in Next.js routes
+
+[FastAPI v5.0.0 on Modal (backend/app.py -> kinetic-hud-api)]
+  ├── auth.py: Verifies Supabase JWT via supabase.auth.get_user(token); resolves role ('athlete' | 'reviewer')
+  ├── routers/: profile.py, routine.py, equipment.py, sessions.py, admin.py
+  ├── services/:
+  │     ├── coach_ai.py         (Biometrics + Gear + History + Readiness -> Structured Gemini Plan)
+  │     ├── plan_translator.py  (Multi-exercise parser + concurrent Match-or-Create pipeline)
+  │     ├── visual_matcher.py   (exercise_assets.json catalog + PIL JPEG frame + Gemini Vision scoring)
+  │     └── progression.py      (Double Progression math, plateau check, muscle recovery windows)
+  └── data/exercise_assets.json (Grounded ExerciseDB CDN GIF index)
+
+[Supabase (Auth + PostgreSQL + RLS)]
+  └── user_profiles, exercises, exercise_aliases, user_equipment, workout_sessions, set_logs
 ```
 
----
-
-## 4. Frontend Screen Specifications & State Flows
-
-### Screen 1: Pre-Workout Readiness Check-in (`/readiness`)
-
-- **Telemetry Header:** Active status pill `SYS REV 4.2.0 • SYNC 98%`.
-- **Time Selection:** Segmented cards for `30 MIN` (Express), `45 MIN` (Standard), `60 MIN` (Full), `75+ MIN` (High Volume) + fine-tune slider (30–90m).
-- **Energy Level:** 5-point tactile numeric matrix (1=Low, 2=Fair, 3=Good, 4=High, 5=Peak) with dynamic feedback badge (`Normal Intensity Target` vs `Deload Mode`).
-- **Soreness & Problem Areas:** 2-column multi-select grid with auto-protection tags (`Lower Back`, `Right Shoulder`, `Knees`, `Elbows`, `Chest`, `Hamstrings`).
-- **Adjustment Callout Preview:** Live natural-language preview explaining substitutions (e.g., *"Deadlifts swapped for Chest-Supported Rows to protect your lower back"*).
-- **Primary CTA:** Sticky bottom button `Start Workout • [X] Mins ->` with estimated completion time.
-
-### Screen 2: Active Workout HUD (`/workout`)
-
-- **Sub-Header:** Split title (e.g., `Pull Day A`), focus subtitle, and exercise index badge (`Exercise 2 of 5`) with progress meter.
-- **Sticky Rest Timer:** Viewport-pinned pill (`01:45`) with `+30s` button and `restart_alt` icon.
-- **Active Exercise Module:**
-  - Movement Index: `02 · Chest-Supported Row` + info modal toggle.
-  - Prescription Badge: `Target: 3 sets x 8–10 reps @ 32.5 kg`.
-  - Biomechanical Form Cue Banner: High-visibility amber card with actionable execution cues.
-  - **Set Matrix Grid:**
-    - Previous set: Marked completed with checkmark.
-    - Active set: Steppers for `Weight (KG)` (`-` / `+` in 2.5kg increments) and `Reps` (`-` / `+` in 1-rep steps).
-  - **Confirmation Button:** `Log Set [N]` with instant tactile transition to next set.
-- **Bottom Navigation Dock:** Fixed thumb-zone bar with `Add / Swap` and `Save & Finish Session`.
-
-### Screen 3: Equipment Inventory (`/equipment`)
-
-- **Presets Switcher:** Horizontal scroll pills (`Commercial Gym (Full)`, `Home / Garage`, `Hotel / Travel`).
-- **Live Counter Diagnostics:** Two metric cards displaying `Available: 15 items` and `Excluded: 4 items (Auto-swapped)`.
-- **Equipment Groups:**
-  - **Free Weights:** Barbell, Dumbbells, Squat Rack, Adjustable Bench, Preacher Bench.
-  - **Cables & Machines:** Cable Crossover, Lat Pulldown, Cable Row, Hack Squat, Leg Press, Leg Extension/Curl.
-- **Auto-Swap Indicator:** When a machine is toggled OFF, display the fallback movement (e.g., *Off: Hack Squat -> Auto-swap: Leg Press / Belt Squat*).
-- **Custom Equipment Input:** Form field allowing dynamic chip additions (`Safety Squat Bar`, `Trap Bar`).
-
-### Screen 4: Post-Workout Telemetry & Summary (`/summary`)
-
-- **Celebration Banner:** Session duration (`44 mins`), sets completed (`14 / 14`), volume delta (`+640 KG PR`).
-- **Key Metrics Grid (3-column):** `Total Volume (kg)`, `Completed Sets`, and `Avg Rest Time (m)`.
-- **Auto-Calculated Progression Targets:** Next session targets based on double-progression thresholds (e.g., `+2.5 KG` upgrade vs `HOLD AT 180 KG`).
-- **Recovery Status Bars:** Estimated recovery decay timers with percentage bars (`Upper Back: 2 days`, `Biceps: Ready tomorrow`, `Lower Back: Fresh`).
-- **Actions:** Primary `Done • Back to Home` and `Export CSV` share button.
+### 3.2 3-Tab Navigation Dock & Guarded Routes
+- **Bottom `NavigationDock` (`frontend/components/layout/NavigationDock.tsx`):**
+  1. **Train (`/readiness`)**: Home cockpit for pre-workout check-in, custom plan paste, and launching sessions (also mapped from `/`).
+  2. **Logbook (`/summary`)**: Training history timeline, retrospective workout editor, and post-workout recap.
+  3. **Gear (`/equipment`)**: Persistent gym inventory presets, toggles, and visual machine disambiguation.
+- **Navigation Guards:**
+  - `NavigationDock` is hidden on `/login` and during **Stage 2 (`stage === 'active'`)** of `/workout` so athletes cannot accidentally tap away mid-set.
+  - `/admin/verify` (Human Visual Reviewer Portal) is omitted from the athlete dock and protected server-side via `require_reviewer`.
+- **Floating `ActiveWorkoutBar` (`frontend/components/layout/ActiveWorkoutBar.tsx`):**
+  - Rendered above `NavigationDock` whenever `kinetic_hud_active_workout_${userId}` contains a staged or active workout and the current route is not `/workout` or `/login`.
+  - Displays `Workout in Progress • <splitName> (Ex X/Y • Z sets)` with **`Resume →`** (navigates to `/workout` without re-calling Gemini) and **`Discard`** (with confirmation).
 
 ---
 
-## 5. PostgreSQL Schema (Supabase)
+## 4. Screen & Flow Specifications
 
-```sql
-CREATE EXTENSION IF NOT EXISTS vector;
+### 4.1 Authentication (`/login`) & Athlete Profile (`/profile`)
+- **Sign In / Sign Up / Magic Link (`/login`):**
+  - Supports Email + Password sign-in, Sign-up (passing `display_name` metadata consumed by the `handle_new_auth_user()` Postgres trigger), and OTP Magic Link redirecting to `/readiness`.
+- **Athlete Profile (`/profile`):**
+  - Linked directly from the clickable initials/person avatar in `HUDHeader.tsx`.
+  - Reads and updates (`GET / PUT /api/profile`) persistent coaching context: `display_name`, `height_cm`, `weight_kg`, `body_fat_pct`, `age`, `sex`, `training_goal` (`hypertrophy`, `fat_loss`, `lean_bulk`, `strength`), `experience_level` (`beginner`, `intermediate`, `advanced`), `weekly_days`, `extra_notes` (injuries, priorities, schedule constraints), plus sign-out.
 
--- User Equipment Inventory
-CREATE TABLE user_equipment (
-    user_id UUID NOT NULL,
-    equipment_tag VARCHAR(50) NOT NULL,
-    is_available BOOLEAN DEFAULT TRUE,
-    fallback_recommendation VARCHAR(100),
-    PRIMARY KEY (user_id, equipment_tag)
-);
+### 4.2 Train Cockpit (`/readiness`)
+- Pings `/api/health` on mount to warm the Modal container.
+- Fetches latest session (`GET /api/sessions?limit=1`) to display last logged split and suggest the next rotation (`PULL_A -> PUSH_A -> LEGS_A -> PULL_B -> PUSH_B -> LEGS_B`).
+- **Two Planning Modes:**
+  1. **Coach Mode (`coach`):**
+     - Split selector (`Pull Day A/B`, `Push Day A/B`, `Legs Day A/B`).
+     - Dynamic Time Budget slider with live exercise-count indicator (`<=35 min` = 3–4 exercises, `40–50 min` = 4–5 exercises, `55–70 min` = 5–6 exercises, `>=75 min` = 6–7 exercises) and projected finish clock.
+     - Energy Readiness selector (`1–5`), switching intensity between Deload (`1–2`, 2 sets, 1–2 RIR), Standard (`3`, 1–2 RIR), and High Output (`4–5`, 0–1 RIR).
+     - Free-form natural-language **Soreness & Joint Fatigue** `<textarea>` (`e.g., "Lower back tight from deadlifts, right shoulder clicks on overhead press"`) with one-tap quick-append tags (`+ Lower Back`, `+ Right Shoulder`, `+ Knees / Patella`, `+ Elbows`, `+ Biceps Tendon`, `+ Tight Hamstrings`, `+ Groin / Adductors`).
+     - Live Auto-Regulation Preview banner summarizing expected volume/soreness adjustments.
+  2. **Translate Mode (`translate`):**
+     - Paste or type any custom text workout routine (stored transiently in `sessionStorage` key `custom_plan_translate`) to convert directly into visual Kinetic HUD cards via `/api/routine/translate`.
+- **Active Session Conflict Guard:** Checks `getActiveWorkout(user.id)` before launching so the athlete explicitly confirms before overwriting an unfinished workout.
 
--- Canonical Exercise Library
-CREATE TABLE exercises (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    canonical_name VARCHAR(120) NOT NULL UNIQUE,
-    primary_muscle VARCHAR(50) NOT NULL,
-    movement_pattern VARCHAR(50) NOT NULL,
-    equipment_tag VARCHAR(50) NOT NULL,
-    joint_stress_flags TEXT[] DEFAULT '{}',
-    gif_url TEXT NOT NULL,
-    biomechanical_cue TEXT NOT NULL,
-    embedding vector(768)
-);
+### 4.3 Live Workout Cockpit (`/workout`)
+- **Strict Entry & Regeneration Logic:**
+  - Calls `api.generateRoutine` or `api.translatePlan` **only** when explicitly launched via `?launch=1` or `?mode=translate`, then replaces the URL to `/workout` so browser refreshes restore from `localStorage` without re-invoking Gemini.
+  - Visiting `/workout` directly with no stored workout renders a **No Active Workout** empty state with a primary CTA to `/readiness`.
+- **Stage 1 — Hypertrophy Staging (`StagingList.tsx`):**
+  - Displays `coach_rationale` and `adjustment_summary` banners explaining why movements and loads were selected.
+  - Renders all prescribed movements dynamically (zero hardcoded 4-exercise cap) with set/rep/weight/rest prescriptions, `TIER S/A/B/C` stability and `lengthened/shortened/even` bias badges, reorder up/down controls, **`Swap`** (`SwapExerciseModal.tsx` -> `POST /api/routine/match`), and **`ExerciseMediaVisual.tsx`**.
+  - Clicking an exercise visual opens `ExerciseDetailModal.tsx` with full form media (or `AnatomicalSilhouette.tsx` fallback), tempo recommendation, cue, and a **`Report Wrong GIF`** button (`POST /api/exercises/{id}/flag`).
+- **Stage 2 — Active Set HUD (`ActiveSetHUD.tsx`):**
+  - Locks out `NavigationDock`, logs completed sets (`weight_kg`, `reps`, `rpe`), tracks elapsed duration, and runs a timestamp-backed rest timer (`restEndTime`) that stays accurate across reloads or tab switches.
+  - Tapping **Save & Finish Workout** submits `POST /api/routine/log`, clears `activeWorkout` storage, caches summary in `sessionStorage`, and routes to `/summary?completed=1`.
 
--- Self-Healing Alias Cache
-CREATE TABLE exercise_aliases (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    alias_name VARCHAR(120) NOT NULL UNIQUE,
-    canonical_id UUID REFERENCES exercises(id) ON DELETE CASCADE
-);
+### 4.4 Gear Inventory (`/equipment`)
+- Categorized into strictly typed sections (`EquipmentCategorySection.tsx`): `free_weights`, `cables`, `machines`, and `accessories`.
+- Syncs via `GET/POST /api/equipment` and `POST /api/equipment/toggle` alongside a user-scoped `localStorage` cache (`kinetic_hud_equipment_${userId}`), without dual-writing directly from the browser to Supabase.
+- Supports quick gym profile presets (`Commercial`, `Home`, `Hotel`), manual custom gear entry, and **Visual Machine Disambiguation** (`MachineDisambiguateModal.tsx` calling `POST /api/equipment/search-disambiguate`): returns 2–4 machine variants with grounded thumbnail GIFs, resistance curve descriptions, common gym brands, and fallback equivalents.
 
--- Workout Session & Performance Ledger
-CREATE TABLE workout_sessions (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL,
-    split_name VARCHAR(50) NOT NULL,
-    duration_minutes INT,
-    energy_score INT,
-    soreness_flags TEXT[],
-    total_volume_kg NUMERIC(8,2),
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
+### 4.5 Logbook & Post-Workout Recap (`/summary`)
+- **Context-Aware Default Tab:**
+  - Navigating via `/summary?completed=1` opens **`Today's Recap`** (`RecapView.tsx`) with session length, total volume, completed hard sets, Double Progression badges, and muscle supercompensation timers.
+  - Navigating via the **`Logbook`** bottom tab (`/summary`) defaults to **`History Logbook`** (`HistoryTimeline.tsx`).
+- **Full History CRUD & Retrospective Editor:**
+  - Lists paginated past workouts (`GET /api/sessions`) with split title, coach rationale, duration, volume, and exercise chips.
+  - **`DeleteSessionDialog.tsx`:** Confirms before `DELETE /api/sessions/{session_id}` (cascading to `set_logs`).
+  - **`WorkoutEditorModal.tsx`:** Inline edits for set weight/reps/RPE (`PUT /api/sets/{set_id}`), delete individual set (`DELETE /api/sets/{set_id}`), remove entire exercise from session (`DELETE /api/sessions/{session_id}/exercises/{exercise_id}`), append missed sets/exercises from canonical list (`GET /api/exercises` + `POST /api/sessions/{session_id}/sets`), update session metadata (`PUT /api/sessions/{session_id}`), and re-run progression math (`POST /api/sessions/{session_id}/recalculate`).
 
-CREATE TABLE set_logs (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    session_id UUID REFERENCES workout_sessions(id) ON DELETE CASCADE,
-    exercise_id UUID REFERENCES exercises(id),
-    set_number INT NOT NULL,
-    weight_kg NUMERIC(5,2) NOT NULL,
-    reps INT NOT NULL,
-    rpe NUMERIC(3,1) DEFAULT 8.0,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-```
+### 4.6 Reviewer Verification Portal (`/admin/verify`)
+- Accessible to users whose `user_profiles.role === 'reviewer'`; non-reviewers receive `403` and an Access Denied state.
+- Lists exercises matching `status=auto_unverified,flagged` (`GET /api/admin/exercises`), shows AI-synthesized metadata and candidate GIFs ranked with `vision_score` and `vision_reason`, provides live catalog search against `exercise_assets.json` (`GET /api/admin/catalog-search`), allows editing cues/fields and clicking **Approve** (`POST /api/admin/exercises/{id}/verify`), or **Delete / Merge Alias** into an existing canonical exercise (`DELETE /api/admin/exercises/{id}?merge_into_id=...`).
 
 ---
 
-## 6. Mediator & Auto-Regulation Rules
+## 5. Supabase Database Schema, Triggers & RLS
 
-1. **Spinal Axial Offloading:** If `lower-back` soreness is flagged, exclude exercises tagged with `axial_spine` (Barbell Rows, Conventional/Romanian Deadlifts, Back Squats) and substitute with chest-supported machines, cable rows, or leg presses.
-2. **Shoulder / Anterior Impingement:** If `shoulder` soreness is flagged, replace wide-grip straight-bar overhead pressing with neutral-grip dumbbell presses or converging chest press machines.
-3. **Session Compression:**
-   - If available time <= 30 min: Drop working sets from 3 to 2, trim secondary isolation exercises, and pair antagonist movements into supersets.
-   - If available time >= 60 min: Standard 3–4 working sets per movement.
-4. **Double Progression Rule:**
-   - When all working sets for an exercise hit the prescribed rep ceiling (e.g., 3 sets of 10) at RPE <= 9, increase the next session target by +2.5 kg (isolation) or +5 kg (compound).
-   - If reps fail to increase for 2 consecutive sessions at RPE 9+, rotate to a mechanical alternative targeting the same muscle length.
-5. **Mediator Resolution Pipeline:**
-   - Step 1: SQL check on `exercise_aliases` table (< 2ms).
-   - Step 2: If cache miss, invoke Gemini Flash with candidate exercise subset.
-   - Step 3: Write confirmed match to `exercise_aliases` table to ensure permanent sub-millisecond future queries.
+Migrations: `supabase/migrations/20261209_master_overhaul.sql` & `supabase/migrations/20261209_rls_hardening.sql`.
+
+### 5.1 Tables
+
+#### `user_profiles`
+- `user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE`
+- `role VARCHAR(20) NOT NULL DEFAULT 'athlete' CHECK (role IN ('athlete', 'reviewer'))`
+- `display_name VARCHAR(100)`, `height_cm NUMERIC(5,1)`, `weight_kg NUMERIC(5,1)`, `body_fat_pct NUMERIC(4,1)`, `age INT`, `sex VARCHAR(20)`
+- `training_goal VARCHAR(50) DEFAULT 'hypertrophy'`, `experience_level VARCHAR(30) DEFAULT 'intermediate'`, `weekly_days INT DEFAULT 4`
+- `extra_notes TEXT DEFAULT ''`
+- `created_at TIMESTAMPTZ DEFAULT NOW()`, `updated_at TIMESTAMPTZ DEFAULT NOW()`
+
+#### `exercises`
+- `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `canonical_name VARCHAR(100) UNIQUE NOT NULL`
+- `primary_muscle VARCHAR(50) NOT NULL`, `movement_pattern VARCHAR(50) NOT NULL`, `equipment_tag VARCHAR(50) NOT NULL`
+- `primary_split VARCHAR(20)`, `split_rotation VARCHAR(10)`, `target_division VARCHAR(60)`
+- `resistance_profile VARCHAR(20)` (`lengthened` | `shortened` | `even`)
+- `stability_tier VARCHAR(5)` (`S` | `A` | `B` | `C`)
+- `joint_stress_flags TEXT[] DEFAULT '{}'`
+- `biomechanical_cue TEXT NOT NULL`, `tempo_recommendation TEXT`, `rest_default_seconds INT DEFAULT 120`
+- `video_url TEXT`, `gif_url TEXT`, `poster_image_url TEXT`, `target_muscle_svg_tag VARCHAR(50)`
+- `verification_status VARCHAR(20) NOT NULL DEFAULT 'verified' CHECK (verification_status IN ('auto_unverified', 'verified', 'flagged'))`
+- `candidate_gifs JSONB NOT NULL DEFAULT '[]'::jsonb`
+- `created_by_ai BOOLEAN NOT NULL DEFAULT FALSE`
+- `verified_by UUID REFERENCES auth.users(id) ON DELETE SET NULL`, `verified_at TIMESTAMPTZ`
+- `created_at TIMESTAMPTZ DEFAULT NOW()`
+
+#### `exercise_aliases`
+- `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `alias_name VARCHAR(150) UNIQUE NOT NULL`
+- `canonical_id UUID REFERENCES exercises(id) ON DELETE CASCADE`
+
+#### `user_equipment`
+- `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE`
+- `equipment_tag VARCHAR(50) NOT NULL`, `category VARCHAR(30)`, `display_name VARCHAR(100)`
+- `image_url TEXT`, `is_available BOOLEAN DEFAULT TRUE`
+- `fallback_recommendation VARCHAR(100)`, `resistance_curve TEXT`, `common_gym_brands TEXT`
+- Unique constraint on `(user_id, equipment_tag)`
+
+#### `workout_sessions`
+- `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE`
+- `split_name VARCHAR(100) NOT NULL`, `split_type VARCHAR(20)`
+- `duration_minutes INT NOT NULL`, `energy_score INT NOT NULL`, `soreness_flags TEXT[] DEFAULT '{}'`
+- `total_volume_kg DECIMAL`, `coach_rationale TEXT`, `raw_plan_text TEXT`
+- `created_at TIMESTAMPTZ DEFAULT NOW()`, `updated_at TIMESTAMPTZ DEFAULT NOW()`
+
+#### `set_logs`
+- `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+- `session_id UUID NOT NULL REFERENCES workout_sessions(id) ON DELETE CASCADE`
+- `exercise_id UUID REFERENCES exercises(id) ON DELETE SET NULL`
+- `set_number INT NOT NULL`, `weight_kg DECIMAL NOT NULL`, `reps INT NOT NULL`, `rpe DECIMAL DEFAULT 8.0`
+- `created_at TIMESTAMPTZ DEFAULT NOW()`, `updated_at TIMESTAMPTZ DEFAULT NOW()`
+
+### 5.2 Triggers & Row-Level Security
+- **Triggers (`SECURITY DEFINER`, `SET search_path = public`):**
+  - `on_auth_user_created` (`handle_new_auth_user`): automatically inserts a default `'athlete'` row in `user_profiles` on signup.
+  - `trg_prevent_role_self_escalation` (`prevent_role_self_escalation`): blocks non-`service_role` / non-admin updates that attempt to modify `user_profiles.role`.
+- **RLS Policies:**
+  - `user_profiles`, `user_equipment`, `workout_sessions`, `set_logs`: strict `auth.uid() = user_id` (and `EXISTS` via `workout_sessions` for `set_logs`).
+  - `exercises` & `exercise_aliases`: `SELECT` open to `authenticated`; mutations restricted to `reviewer` role (`exercises`) or service-role backend (`exercise_aliases`); legacy public read-write policies dropped.
+
+---
+
+## 6. FastAPI REST API Reference (`backend/routers/`)
+
+All routes except `/api/health` require `Authorization: Bearer <Supabase JWT>`.
+
+| Domain | Method & Path | Purpose |
+| :--- | :--- | :--- |
+| **Health** | `GET /api/health` | Service status, version (`5.0.0`), Gemini key presence |
+| **Profile** | `GET /api/profile` | Fetch or auto-seed athlete profile |
+| **Profile** | `PUT /api/profile` | Update biometrics, goals, experience, `extra_notes` |
+| **Equipment** | `GET /api/equipment` | Fetch user gear; auto-seeds 12 default items if empty |
+| **Equipment** | `POST /api/equipment` | Upsert single equipment item or batch presets |
+| **Equipment** | `POST /api/equipment/toggle` | Toggle `is_available` for `equipment_tag` |
+| **Equipment** | `POST /api/equipment/search-disambiguate` | Gemini Flash + asset catalog -> 2–4 machine variants |
+| **Routine** | `GET /api/exercises` | List canonical exercises (editor & reviewer dropdowns) |
+| **Routine** | `POST /api/routine/generate` | Personalized Gemini Coach + parallel Match-or-Create |
+| **Routine** | `POST /api/routine/translate` | Parse raw plan text + parallel Match-or-Create |
+| **Routine** | `POST /api/routine/match` | Single exercise Match-or-Create lookup/synthesis |
+| **Routine** | `POST /api/routine/log` | Persist session + set logs + compute progression/recovery |
+| **Routine** | `POST /api/exercises/{id}/flag` | Flag exercise visual (`verification_status = 'flagged'`) |
+| **Sessions** | `GET /api/sessions?limit&offset` | Paginated history with nested exercises & set logs |
+| **Sessions** | `PUT /api/sessions/{session_id}` | Update split name, duration, energy, or soreness flags |
+| **Sessions** | `DELETE /api/sessions/{session_id}` | Delete session (cascades to `set_logs`) |
+| **Sessions** | `POST /api/sessions/{session_id}/sets` | Add retrospective set to session |
+| **Sessions** | `PUT /api/sets/{set_id}` | Edit logged weight, reps, RPE, or set number |
+| **Sessions** | `DELETE /api/sets/{set_id}` | Delete single logged set |
+| **Sessions** | `DELETE /api/sessions/{session_id}/exercises/{exercise_id}` | Remove all sets for one movement in session |
+| **Sessions** | `POST /api/sessions/{session_id}/recalculate` | Recompute Double Progression & total volume after edits |
+| **Admin** | `GET /api/admin/exercises?status=...` | Reviewer queue (`auto_unverified`, `flagged`) (`403` non-reviewer) |
+| **Admin** | `GET /api/admin/catalog-search?q&muscle&limit` | Search grounded `exercise_assets.json` GIFs |
+| **Admin** | `POST /api/admin/exercises/{id}/verify` | Approve chosen GIF + edits -> `verified` |
+| **Admin** | `DELETE /api/admin/exercises/{id}?merge_into_id=...` | Delete duplicate or merge logs & alias into canonical exercise |
+
+---
+
+## 7. AI Coach, Match-or-Create & Auto-Regulation Rules
+
+### 7.1 Personalized Gemini Coach (`backend/services/coach_ai.py`)
+1. **Context Telemetry Packet:** Assembles `user_profiles` biometrics/notes, only active `user_equipment` (`is_available = true`, enforcing strict equipment constraint), last 7 sessions + Double Progression hints + `muscle_recovery` status, target split (`PULL_A..LEGS_B`), time budget, energy score, and soreness text.
+2. **Time-Volume Scaling (`_volume_targets`):**
+   - `<= 35 min`: 3–4 exercises (3 if `<30m`, 4 otherwise), 2 working sets each.
+   - `40–50 min`: 4–5 exercises (4 if `<=45m`, 5 otherwise), 3 working sets (2 if `energy_score <= 2`).
+   - `55–70 min`: 5–6 exercises (5 if `<=60m`, 6 otherwise), 3 working sets (2 if `energy_score <= 2`).
+   - `>= 75 min`: 7 exercises, 3 working sets (2 if `energy_score <= 2`).
+3. **Deterministic Soreness Rules (`_deterministic_soreness_tags`) + DB Fallback:** Maps keywords (`lower back`/`lumbar` -> `axial_spine`, `front delt` -> `anterior_delt_shear`, `shoulder`/`rotator` -> `shoulder`, `knee`/`patella` -> `patellar_tendon` + `knee_shear`, `elbow` -> `elbow_flexor`, `biceps` -> `biceps_tendon`, `groin`/`hip pinch` -> `groin`). Falls back seamlessly to split-filtered DB selection if Gemini fails.
+
+### 7.2 Concurrent Match-or-Create + Vision Verification (`plan_translator.py` & `visual_matcher.py`)
+All prescribed or translated movements resolve concurrently via `asyncio.gather` and deduplicate identical canonical IDs:
+1. **Alias Cache Hit:** Exact match against `exercises.canonical_name` or `exercise_aliases.alias_name` (checked for equipment compatibility when filtering coach picks).
+2. **Confidence-Gated Semantic Match (`>= 0.8`):** Asks Gemini whether the requested exercise matches an existing canonical row biomechanically and matches compatible equipment; on hit, writes to `exercise_aliases`. Refuses forced fallback mismatches.
+3. **Synthesize New Exercise + Gemini Vision GIF Scoring:**
+   - Generates canonical fields, primary split/rotation, stability tier, resistance profile, biomechanical cue, and tempo.
+   - Retrieves top 4 candidate GIFs from `backend/data/exercise_assets.json` via token/muscle/equipment ranking.
+   - Downloads candidate frame 0 as a 320x320 JPEG and calls **Gemini Vision** to score visual match quality (`vision_score`, `vision_reason`).
+   - Inserts into `exercises` with `verification_status = 'auto_unverified'`, `created_by_ai = true`, and `candidate_gifs`, immediately usable in workouts and queued in `/admin/verify`.
+
+### 7.3 Double Progression & Recovery Engine (`backend/services/progression.py`)
+- **Progression Approved (`+2.5 KG` Compound / `+1.25 KG` Isolation):** Triggered when **all** working sets hit `reps >= 10` AND `rpe <= 8.5`. Compounds are identified by keywords (`press`, `squat`, `row`, `deadlift`, `rdl`, `lunge`, `pulldown`).
+- **Plateau Detected (`ROTATE VARIATION`):** Triggered when `>= 4` prior sets exist at the same `max_weight` with `rpe >= 9.0`.
+- **Hold Load (`HOLD AT X KG`):** Default when clean ceiling reps have not yet been reached across all working sets.
+- **Muscle Recovery Supercompensation Windows (`RECOVERY_HOURS`):**
+  - `24h`: Abs
+  - `36h`: Traps, Deltoids, Shoulders, Rear Delts, Biceps, Triceps, Calves
+  - `48h`: Chest, Upper Chest, Lats, Upper Back, Adductors
+  - `72h`: Quadriceps, Hamstrings, Glutes
+  - `Central Nervous System`: 24–36h
+
+---
+
+## 8. CI/CD & Verification Pipeline (`.github/workflows/ci.yml`)
+- **Triggers:** `push` / `pull_request` targeting `main`, plus manual `workflow_dispatch` with `deploy_target` (`all` | `backend` | `frontend`).
+- **`frontend-build`:** Runs `npm run typecheck`, `npm run lint`, and `npm run build` in `frontend/`; on manual dispatch targeting `all` or `frontend`, optionally invokes `VERCEL_DEPLOY_HOOK_URL` (normal pushes auto-deploy via Vercel Git integration).
+- **`backend-test-and-deploy`:** Runs `python backend/tests/test_smoke.py`; deploys `python -m modal deploy backend/app.py` with `kinetic-hud-secrets` whenever `backend/` changed on push to `main` (full `fetch-depth: 0` git diff) or on manual dispatch targeting `all` or `backend`.
