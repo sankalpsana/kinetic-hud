@@ -72,6 +72,7 @@ function WorkoutContent() {
   const [detailExercise, setDetailExercise] = useState<ExerciseItem | null>(null);
 
   const initializedRef = useRef<boolean>(false);
+  const lastLoggedKeyRef = useRef<string | null>(null);
 
   // Entry & Persistence Restoration
   useEffect(() => {
@@ -147,6 +148,7 @@ function WorkoutContent() {
             setRestSeconds(initialRest);
             setWeight(firstEx.target_weight_kg || 35.0);
             setHasSession(true);
+            lastLoggedKeyRef.current = null;
             sessionStorage.removeItem('custom_plan_translate');
 
             // Strip ?launch=1 so refreshing restores from localStorage instead of re-calling Gemini
@@ -337,6 +339,22 @@ function WorkoutContent() {
   };
 
   const handleLogSet = () => {
+    const targetSets = currentExercise.sets || 3;
+    const existingForExercise = completedSets.filter(
+      (s) => s.exercise_id === currentExercise.exercise_id
+    );
+    const logKey = `${currentExIndex}:${currentExercise.exercise_id}:${currentSetNumber}`;
+
+    if (
+      currentSetNumber > targetSets ||
+      existingForExercise.length >= targetSets ||
+      existingForExercise.some((s) => s.set_number === currentSetNumber) ||
+      lastLoggedKeyRef.current === logKey
+    ) {
+      return;
+    }
+    lastLoggedKeyRef.current = logKey;
+
     const newLog: CompletedSet = {
       exercise_id: currentExercise.exercise_id,
       set_number: currentSetNumber,
@@ -344,24 +362,38 @@ function WorkoutContent() {
       reps,
       rpe: 8.5,
     };
-    setCompletedSets((prev) => [...prev, newLog]);
+    setCompletedSets((prev) => {
+      const prevForEx = prev.filter((s) => s.exercise_id === currentExercise.exercise_id);
+      if (
+        prevForEx.length >= targetSets ||
+        prevForEx.some((s) => s.set_number === currentSetNumber)
+      ) {
+        return prev;
+      }
+      return [...prev, newLog];
+    });
 
     const defRest = currentExercise.rest_seconds || 120;
     setRestEndTime(null);
 
-    if (currentSetNumber < currentExercise.sets) {
+    if (currentSetNumber < targetSets) {
       setCurrentSetNumber((prev) => prev + 1);
       setRestRemainingWhenPaused(defRest);
       setRestSeconds(defRest);
     } else if (currentExIndex < exercises.length - 1) {
       const nextIdx = currentExIndex + 1;
-      const nextRest = exercises[nextIdx].rest_seconds || 120;
+      const nextEx = exercises[nextIdx];
+      const nextRest = nextEx.rest_seconds || 120;
+      const existingNextCount = completedSets.filter(
+        (s) => s.exercise_id === nextEx.exercise_id
+      ).length;
       setCurrentExIndex(nextIdx);
-      setCurrentSetNumber(1);
-      setWeight(exercises[nextIdx].target_weight_kg);
+      setCurrentSetNumber(existingNextCount + 1);
+      setWeight(nextEx.target_weight_kg);
       setRestRemainingWhenPaused(nextRest);
       setRestSeconds(nextRest);
     } else {
+      setCurrentSetNumber(targetSets + 1);
       setRestRemainingWhenPaused(defRest);
       setRestSeconds(defRest);
     }
@@ -470,7 +502,11 @@ function WorkoutContent() {
     <>
       <HUDHeader title={hasSession ? (stage === 'staging' ? 'Routine Staging' : 'Workout Cockpit') : 'Workout'} />
 
-      <main className="flex flex-col relative w-full pt-16 pb-36 px-4 max-w-lg mx-auto">
+      <main
+        className={`flex flex-col relative w-full pt-hud px-4 max-w-lg mx-auto ${
+          hasSession && stage === 'active' ? 'pb-hud' : 'pb-hud-sticky'
+        }`}
+      >
         {authLoading || isLoading ? (
           <div className="flex flex-col items-center justify-center py-20 gap-3">
             <div className="w-8 h-8 border-2 border-[#4edea3] border-t-transparent rounded-full animate-spin" />
@@ -560,10 +596,14 @@ function WorkoutContent() {
               onLogSet={handleLogSet}
               onNextExercise={() => {
                 const next = currentExIndex + 1;
-                const nextRest = exercises[next]?.rest_seconds || 120;
+                const nextEx = exercises[next];
+                const nextRest = nextEx?.rest_seconds || 120;
+                const existingNextCount = completedSets.filter(
+                  (s) => s.exercise_id === nextEx?.exercise_id
+                ).length;
                 setCurrentExIndex(next);
-                setCurrentSetNumber(1);
-                setWeight(exercises[next]?.target_weight_kg || 35.0);
+                setCurrentSetNumber(existingNextCount + 1);
+                setWeight(nextEx?.target_weight_kg || 35.0);
                 setRestEndTime(null);
                 setRestRemainingWhenPaused(nextRest);
                 setRestSeconds(nextRest);

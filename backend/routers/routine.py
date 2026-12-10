@@ -14,6 +14,7 @@ from schemas.routine import (
     RoutineLogRequest,
     RoutineLogResponse,
     RoutineTranslateRequest,
+    SetLogItem,
 )
 from services.coach_ai import generate_personalized_routine
 from services.plan_translator import resolve_single_exercise, translate_raw_plan
@@ -98,7 +99,13 @@ def log_routine(
     """Log completed session & sets for the authenticated athlete and calculate Double Progression verdicts."""
     supabase = get_supabase()
 
-    completed_sets = [s for s in req.sets if s.reps > 0]
+    # Deduplicate by (exercise_id, set_number) so rapid double-taps or stale clients
+    # cannot save duplicate entries for the same set number.
+    deduped_sets: dict[tuple[str, int], SetLogItem] = {}
+    for s in req.sets:
+        if s.reps > 0:
+            deduped_sets[(s.exercise_id, s.set_number)] = s
+    completed_sets = list(deduped_sets.values())
     total_volume = sum(s.weight_kg * s.reps for s in completed_sets)
 
     session_row = {

@@ -126,7 +126,7 @@ export default function AdminVerifyPage() {
     <>
       <HUDHeader title="Reviewer Portal" />
 
-      <main className="flex flex-col relative w-full pt-16 pb-28 px-4 max-w-lg mx-auto">
+      <main className="flex flex-col relative w-full pt-hud pb-hud-sticky px-4 max-w-lg mx-auto">
         {authLoading || loading ? (
           <div className="py-20 flex flex-col items-center gap-3">
             <span className="animate-spin material-symbols-outlined text-[#4edea3] text-[32px]">

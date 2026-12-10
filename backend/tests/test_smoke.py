@@ -89,6 +89,66 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertGreaterEqual(len(cands), 1)
         self.assertLessEqual(len(cands), 4)
 
+    def test_log_routine_deduplicates_duplicate_sets(self):
+        from unittest.mock import patch
+
+        inserted_set_records = []
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "workout_sessions":
+                tbl.insert.return_value.execute.return_value.data = [{"id": "sess-123"}]
+            elif name == "set_logs":
+                def capture_insert(records):
+                    inserted_set_records.extend(records)
+                    exec_mock = MagicMock()
+                    exec_mock.execute.return_value.data = records
+                    return exec_mock
+
+                tbl.insert.side_effect = capture_insert
+                tbl.select.return_value.eq.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "exercises":
+                tbl.select.return_value.execute.return_value.data = [
+                    {
+                        "id": "11111111-1111-1111-1111-111111111111",
+                        "canonical_name": "Bulgarian Split Squat",
+                        "primary_muscle": "Quadriceps",
+                    }
+                ]
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="00000000-0000-0000-0000-000000000123",
+            email="athlete@example.com",
+            role="athlete",
+        )
+        client = TestClient(web_app)
+        ex_id = "11111111-1111-1111-1111-111111111111"
+        payload = {
+            "split_name": "Legs Day B",
+            "split_type": "LEGS_B",
+            "duration_minutes": 45,
+            "energy_score": 4,
+            "soreness_flags": [],
+            "sets": [
+                {"exercise_id": ex_id, "set_number": 1, "weight_kg": 60, "reps": 10, "rpe": 8.5},
+                {"exercise_id": ex_id, "set_number": 2, "weight_kg": 60, "reps": 10, "rpe": 8.5},
+                {"exercise_id": ex_id, "set_number": 3, "weight_kg": 60, "reps": 10, "rpe": 8.5},
+                {"exercise_id": ex_id, "set_number": 3, "weight_kg": 60, "reps": 10, "rpe": 8.5},
+                {"exercise_id": ex_id, "set_number": 3, "weight_kg": 60, "reps": 10, "rpe": 8.5},
+            ],
+        }
+        with patch("routers.routine.get_supabase", return_value=mock_sb):
+            resp = client.post("/api/routine/log", json=payload)
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(inserted_set_records), 3)
+        self.assertEqual([r["set_number"] for r in inserted_set_records], [1, 2, 3])
+        self.assertEqual(resp.json()["completed_sets"], 3)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

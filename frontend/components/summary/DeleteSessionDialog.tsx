@@ -20,7 +20,7 @@ export default function DeleteSessionDialog({
   if (!session) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 pt-safe pb-safe bg-black/80 backdrop-blur-sm">
       <div className="w-full max-w-sm bg-[#161a26] border border-[#ff6e6e]/40 rounded-2xl p-5 shadow-2xl flex flex-col gap-4">
         <div className="flex items-center gap-3 text-[#ff6e6e]">
           <div className="w-10 h-10 rounded-full bg-[#ff6e6e]/15 flex items-center justify-center">

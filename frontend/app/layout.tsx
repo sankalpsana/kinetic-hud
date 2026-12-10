@@ -43,7 +43,7 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-[#0f131c] text-[#dfe2ef] antialiased min-h-screen flex flex-col selection:bg-[#4edea3]/30 selection:text-[#4edea3]">
-        <div className="flex-1 w-full max-w-lg mx-auto flex flex-col pb-24">
+        <div className="flex-1 w-full max-w-lg mx-auto flex flex-col">
           {children}
         </div>
         <ActiveWorkoutBar />

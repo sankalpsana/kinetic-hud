@@ -38,6 +38,27 @@
     padding-top: max(env(safe-area-inset-top, 0px), 12px);
   }
 
+  /* Clear fixed HUDHeader (~57px + pt-safe) and NavigationDock (~65px + pb-safe) */
+  .pt-hud {
+    padding-top: calc(max(env(safe-area-inset-top, 0px), 12px) + 70px);
+  }
+
+  .top-hud {
+    top: calc(max(env(safe-area-inset-top, 0px), 12px) + 64px);
+  }
+
+  .bottom-above-dock {
+    bottom: calc(max(env(safe-area-inset-bottom, 0px), 16px) + 65px);
+  }
+
+  .pb-hud {
+    padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 16px) + 96px);
+  }
+
+  .pb-hud-sticky {
+    padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 16px) + 168px);
+  }
+
   /* Hide scrollbar for technical sleek appearance */
   ::-webkit-scrollbar {
     display: none;

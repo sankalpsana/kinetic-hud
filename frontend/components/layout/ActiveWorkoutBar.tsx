@@ -74,7 +74,7 @@ export default function ActiveWorkoutBar() {
 
   return (
     <>
-      <div className="fixed bottom-16 left-0 right-0 z-40 pb-safe max-w-lg mx-auto px-3 mb-1">
+      <div className="fixed bottom-above-dock left-0 right-0 z-40 max-w-lg mx-auto px-3 mb-2">
         <div className="bg-[#181f2c]/95 backdrop-blur-xl border border-[#4edea3]/40 rounded-xl px-3 py-2.5 shadow-[0_6px_24px_rgba(0,0,0,0.65)] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-2 h-2 rounded-full bg-[#4edea3] animate-pulse shrink-0" />
@@ -108,7 +108,7 @@ export default function ActiveWorkoutBar() {
       </div>
 
       {showDiscardConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 pt-safe pb-safe bg-black/80 backdrop-blur-sm">
           <div className="w-full max-w-sm bg-[#161a26] border border-[#ffb95f]/40 rounded-2xl p-5 shadow-2xl flex flex-col gap-4">
             <div className="flex items-center gap-3 text-[#ffb95f]">
               <div className="w-10 h-10 rounded-full bg-[#ffb95f]/15 flex items-center justify-center">

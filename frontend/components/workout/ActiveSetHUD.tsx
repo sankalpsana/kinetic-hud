@@ -93,7 +93,7 @@ export default function ActiveSetHUD({
       </div>
 
       {/* Rest Timer */}
-      <div className="sticky top-16 z-30 flex items-center justify-between bg-[#262a34]/95 backdrop-blur-md px-4 py-3 rounded-xl border border-[#353943]/40 shadow-lg">
+      <div className="sticky top-hud z-30 flex items-center justify-between bg-[#262a34]/95 backdrop-blur-md px-4 py-3 rounded-xl border border-[#353943]/40 shadow-lg">
         <div className="flex items-center gap-3">
           <div
             className={`flex items-center justify-center w-9 h-9 rounded-full ${
@@ -205,7 +205,7 @@ export default function ActiveSetHUD({
 
           {currentExerciseSets.map((s, idx) => (
             <div
-              key={idx}
+              key={`${s.exercise_id}-${s.set_number}-${idx}`}
               className="flex items-center justify-between p-3 rounded-lg bg-[#10b981]/10 border border-[#10b981]/30 transition-all"
             >
               <div className="flex items-center gap-3">
@@ -223,7 +223,7 @@ export default function ActiveSetHUD({
             </div>
           ))}
 
-          {currentSetNumber <= currentExercise.sets && (
+          {currentSetNumber <= currentExercise.sets && currentExerciseSets.length < currentExercise.sets ? (
             <div className="flex flex-col gap-3 p-3.5 rounded-lg bg-[#262a34] border border-[#4edea3]/40 shadow-sm">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -293,6 +293,20 @@ export default function ActiveSetHUD({
                 <span className="material-symbols-outlined text-[18px]">check</span>
                 <span>LOG SET {currentSetNumber}</span>
               </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 p-3.5 rounded-lg bg-[#10b981]/10 border border-[#4edea3]/40">
+              <span className="material-symbols-outlined text-[#4edea3] text-[22px]">task_alt</span>
+              <div className="flex flex-col">
+                <span className="font-metric text-xs font-bold text-[#4edea3] uppercase tracking-wider">
+                  All {currentExercise.sets} Prescribed Sets Complete
+                </span>
+                <span className="font-body text-xs text-[#bbcabf]">
+                  {currentExIndex < exercises.length - 1
+                    ? 'Tap Next Movement below to continue.'
+                    : 'Tap Save & Finish Workout below to record your session.'}
+                </span>
+              </div>
             </div>
           )}
         </div>

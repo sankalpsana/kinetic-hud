@@ -47,8 +47,8 @@ export default function WorkoutEditorModal({
   if (!session || !formData) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md">
-      <div className="w-full max-w-xl bg-[#141824] border border-[#2b3548] rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+    <div className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-3 sm:p-4 pt-safe pb-safe bg-black/80 backdrop-blur-md overflow-y-auto">
+      <div className="my-auto w-full max-w-xl bg-[#141824] border border-[#2b3548] rounded-2xl shadow-2xl flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden">
         <div className="p-4 bg-[#191f2e] border-b border-[#242b3d] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#4edea3]/20 flex items-center justify-center text-[#4edea3]">

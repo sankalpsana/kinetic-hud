@@ -24,8 +24,8 @@ export default function MachineDisambiguateModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div className="relative w-full max-w-lg bg-[#141824] border border-[#2b3548] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+    <div className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-4 pt-safe pb-safe bg-black/80 backdrop-blur-md overflow-y-auto">
+      <div className="relative my-auto w-full max-w-lg bg-[#141824] border border-[#2b3548] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)]">
         <div className="p-4 border-b border-[#242b3d] flex items-center justify-between bg-[#191f2e]">
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-[#4edea3] text-[22px]">auto_awesome</span>

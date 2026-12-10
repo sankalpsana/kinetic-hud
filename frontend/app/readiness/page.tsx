@@ -190,7 +190,7 @@ export default function ReadinessPage() {
     <>
       <HUDHeader title="Train" />
 
-      <main className="flex flex-col relative w-full pt-16 pb-36 px-4 max-w-lg mx-auto">
+      <main className="flex flex-col relative w-full pt-hud pb-hud-sticky px-4 max-w-lg mx-auto">
         {authLoading ? (
           <div className="py-20 flex flex-col items-center gap-3">
             <span className="animate-spin material-symbols-outlined text-[#4edea3] text-[32px]">
@@ -492,7 +492,7 @@ export default function ReadinessPage() {
       </main>
 
       {pendingReplaceWorkout && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 pt-safe pb-safe bg-black/80 backdrop-blur-sm">
           <div className="w-full max-w-sm bg-[#161a26] border border-[#4edea3]/40 rounded-2xl p-5 shadow-2xl flex flex-col gap-4">
             <div className="flex items-center gap-3 text-[#ffb95f]">
               <div className="w-10 h-10 rounded-full bg-[#ffb95f]/15 flex items-center justify-center">

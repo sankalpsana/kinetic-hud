@@ -47,9 +47,9 @@ export default function ExerciseDetailModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-exercise-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-4 pt-safe pb-safe bg-black/85 backdrop-blur-md overflow-y-auto"
     >
-      <div className="relative w-full max-w-lg bg-[#141824] rounded-2xl border border-[#353943] shadow-2xl p-5 flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
+      <div className="relative my-auto w-full max-w-lg bg-[#141824] rounded-2xl border border-[#353943] shadow-2xl p-5 flex flex-col gap-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <div className="flex items-start justify-between gap-3 border-b border-[#262a34] pb-3">
           <div className="flex flex-col">
             <div className="flex flex-wrap items-center gap-2">

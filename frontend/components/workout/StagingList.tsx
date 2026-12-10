@@ -160,7 +160,7 @@ export default function StagingList({
       </div>
 
       {/* Bottom Sticky Action: Start Workout */}
-      <div className="fixed bottom-16 left-0 right-0 p-4 max-w-lg mx-auto bg-gradient-to-t from-[#0f131c] via-[#0f131c]/95 to-transparent z-40">
+      <div className="fixed bottom-above-dock left-0 right-0 p-4 max-w-lg mx-auto bg-gradient-to-t from-[#0f131c] via-[#0f131c]/95 to-transparent z-40">
         <button
           type="button"
           onClick={onStartWorkout}
