@@ -1,7 +1,7 @@
 # Adaptive Hypertrophy & Auto-Regulation Workout App — Master PRD
 
 **Version:** 5.0 (Kinetic HUD Overhaul & Personalized Gemini Coach)  
-**Target Stack:** Next.js 16 (Vercel) + Thin API Proxy -> FastAPI v5.0.0 on Modal -> Supabase (Auth + PostgreSQL/RLS) + Google Gemini (`gemini-2.5-flash`)  
+**Target Stack:** Next.js 16 (Vercel) + Thin API Proxy -> FastAPI v5.0.0 on Modal -> Supabase (Auth + PostgreSQL/RLS) + Google Gemini (`gemini-3.5-flash-lite`)  
 **UI Concept:** "Kinetic HUD" — Industrial Telemetry Dark-Mode Cockpit  
 
 ---

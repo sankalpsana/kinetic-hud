@@ -28,7 +28,7 @@ class BackendSmokeTests(unittest.TestCase):
         body = resp.json()
         self.assertEqual(body["status"], "online")
         self.assertEqual(body["version"], "5.0.0")
-        self.assertEqual(body["gemini_model"], "gemini-2.5-flash")
+        self.assertEqual(body["gemini_model"], "gemini-3.5-flash-lite")
 
     def test_auth_required_without_token(self):
         client = TestClient(web_app)
