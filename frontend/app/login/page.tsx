@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -79,20 +80,34 @@ export default function LoginPage() {
     <main className="min-h-screen flex flex-col justify-center px-4 py-12 max-w-md mx-auto w-full">
       <div className="bg-[#181b25] border border-[#262a34] rounded-2xl p-6 shadow-2xl flex flex-col gap-5">
         <div className="flex flex-col gap-1">
-          <div className="inline-flex items-center gap-2 self-start px-2.5 py-0.5 rounded-full bg-[#262a34] text-[#4edea3] border border-[#3c4a42]/40">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3] animate-pulse" />
-            <span className="font-metric text-[10px] uppercase tracking-wider font-bold">
-              Kinetic HUD • Auth
-            </span>
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-xl overflow-hidden border border-[#4edea3]/40 bg-[#080a0f] shadow-[0_0_16px_rgba(78,222,163,0.22)] shrink-0">
+              <Image
+                src="/logo.png"
+                alt="Kinetic HUD Crest"
+                width={48}
+                height={48}
+                className="w-full h-full object-cover"
+                priority
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <div className="inline-flex items-center gap-2 self-start px-2.5 py-0.5 rounded-full bg-[#262a34] text-[#4edea3] border border-[#3c4a42]/40">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3] animate-pulse" />
+                <span className="font-metric text-[10px] uppercase tracking-wider font-bold">
+                  Kinetic HUD • Auth
+                </span>
+              </div>
+              <h1 className="font-headline text-2xl font-bold text-[#dfe2ef]">
+                {mode === 'signin'
+                  ? 'Sign In to Cockpit'
+                  : mode === 'signup'
+                  ? 'Create Athlete Account'
+                  : 'Passwordless Magic Link'}
+              </h1>
+            </div>
           </div>
-          <h1 className="font-headline text-2xl font-bold text-[#dfe2ef] mt-1">
-            {mode === 'signin'
-              ? 'Sign In to Cockpit'
-              : mode === 'signup'
-              ? 'Create Athlete Account'
-              : 'Passwordless Magic Link'}
-          </h1>
-          <p className="font-body text-xs text-[#86948a]">
+          <p className="font-body text-xs text-[#86948a] mt-1">
             Personalized Gemini hypertrophy coaching, gym equipment sync, and progression ledger.
           </p>
         </div>

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from typing import Any, Dict, List, Optional, Tuple
 from supabase import Client
 
@@ -13,6 +14,51 @@ VALID_SPLITS = {"PUSH", "PULL", "LEGS"}
 VALID_ROTATIONS = {"A", "B"}
 VALID_PROFILES = {"lengthened", "shortened", "even"}
 VALID_TIERS = {"S", "A", "B", "C"}
+
+
+def _tokenize_name(text: str) -> set[str]:
+    return {t for t in re.split(r"[^a-z0-9]+", (text or "").lower()) if len(t) > 1}
+
+
+def _pre_rank_exercises(
+    query: str,
+    all_exercises: List[Dict[str, Any]],
+    primary_muscle_hint: str = "",
+    equipment_hint: str = "",
+    available_equipment_tags: Optional[set[str]] = None,
+    limit: int = 12,
+) -> List[Dict[str, Any]]:
+    """Pre-rank canonical exercises locally so Gemini only sees top ~12 plausible candidates."""
+    q_tokens = _tokenize_name(query)
+    muscle_tokens = _tokenize_name(primary_muscle_hint)
+    eq_hint_l = (equipment_hint or "").strip().lower()
+    allowed = ({t.lower() for t in available_equipment_tags} | {"bodyweight", "machine"}) if available_equipment_tags else None
+
+    scored: List[tuple[float, Dict[str, Any]]] = []
+    for ex in all_exercises:
+        eq_tag = str(ex.get("equipment_tag") or "").lower()
+        if allowed and eq_tag and eq_tag not in allowed:
+            continue
+
+        cname = str(ex.get("canonical_name") or "")
+        cname_tokens = _tokenize_name(cname)
+        pmuscle = str(ex.get("primary_muscle") or "")
+        pmuscle_tokens = _tokenize_name(pmuscle)
+
+        score = 0.0
+        if q_tokens and cname_tokens:
+            score += len(q_tokens & cname_tokens) * 4.0
+        if query.strip().lower() in cname.lower():
+            score += 6.0
+        if muscle_tokens and (muscle_tokens & pmuscle_tokens or muscle_tokens & cname_tokens):
+            score += 2.5
+        if eq_hint_l and eq_tag and eq_hint_l == eq_tag:
+            score += 1.5
+        scored.append((score, ex))
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    top = [ex for s, ex in scored if s > 0][:limit]
+    return top if top else [ex for _, ex in scored[:limit]]
 
 
 def _safe_choice(val: Any, allowed: set[str], default: str) -> str:
@@ -44,9 +90,21 @@ async def _semantic_match_candidate(
     equipment_hint: str,
     all_exercises: List[Dict[str, Any]],
     available_equipment_tags: Optional[set[str]] = None,
+    primary_muscle_hint: str = "",
 ) -> Optional[Dict[str, Any]]:
-    """Confidence-gated (>= 0.8) semantic match + compatible equipment check."""
+    """Confidence-gated (>= 0.8) semantic match + compatible equipment check against top pre-ranked candidates."""
     if not all_exercises or not has_gemini_key():
+        return None
+
+    shortlist = _pre_rank_exercises(
+        query=query,
+        all_exercises=all_exercises,
+        primary_muscle_hint=primary_muscle_hint,
+        equipment_hint=equipment_hint,
+        available_equipment_tags=available_equipment_tags,
+        limit=12,
+    )
+    if not shortlist:
         return None
 
     compact_candidates = [
@@ -55,7 +113,7 @@ async def _semantic_match_candidate(
             "muscle": e.get("primary_muscle", ""),
             "equipment_tag": e.get("equipment_tag", ""),
         }
-        for e in all_exercises
+        for e in shortlist
     ]
     prompt = f"""You are a biomechanical gym exercise mediator.
 Target movement requested: "{query}" (equipment context: "{equipment_hint or 'any'}")
@@ -227,12 +285,13 @@ async def resolve_single_exercise(
         if not eq_tag or eq_tag in allowed:
             return cached, "alias_cache"
 
-    # Step 2: Confidence-gated Semantic Match
+    # Step 2: Confidence-gated Semantic Match against top local candidates
     semantic_match = await _semantic_match_candidate(
         query=query,
         equipment_hint=equipment_hint,
         all_exercises=all_exercises,
         available_equipment_tags=available_equipment_tags,
+        primary_muscle_hint=primary_muscle_hint,
     )
     if semantic_match:
         def _cache_alias():
@@ -370,7 +429,8 @@ async def translate_planned_exercises(
                 or "3s controlled eccentric, 1s stretch hold, explosive concentric"
             ),
             biomechanical_cue=str(
-                ex_row.get("biomechanical_cue")
+                (item.get("biomechanical_cue") or "").strip()
+                or ex_row.get("biomechanical_cue")
                 or "Control 3-second eccentric and train deep lengthened stretch."
             ),
             primary_split=str(ex_row.get("primary_split") or split_hint),

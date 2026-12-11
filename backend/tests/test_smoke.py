@@ -305,6 +305,232 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertIn("DO NOT diagnose left-vs-right muscle imbalances", captured_prompts[0])
         self.assertEqual(len(res.exercises), 1)
 
+    def test_legs_fallback_sequencing_hamstring_curl_first(self):
+        import asyncio
+        from unittest.mock import patch
+        from schemas.routine import RoutineGenerateRequest
+        from services.coach_ai import generate_personalized_routine
+
+        legs_exercises = [
+            {
+                "id": "e1000000-0000-0000-0000-000000000001",
+                "canonical_name": "Machine Leg Extension",
+                "primary_muscle": "Quadriceps",
+                "movement_pattern": "Knee Extension",
+                "equipment_tag": "leg_extension_curl",
+                "primary_split": "LEGS",
+                "split_rotation": "A",
+                "stability_tier": "S",
+            },
+            {
+                "id": "e1000000-0000-0000-0000-000000000002",
+                "canonical_name": "45° Incline Leg Press",
+                "primary_muscle": "Quadriceps",
+                "movement_pattern": "Squat",
+                "equipment_tag": "leg_press",
+                "primary_split": "LEGS",
+                "split_rotation": "A",
+                "stability_tier": "S",
+            },
+            {
+                "id": "e1000000-0000-0000-0000-000000000003",
+                "canonical_name": "Seated Leg Curl",
+                "primary_muscle": "Hamstrings",
+                "movement_pattern": "Knee Flexion",
+                "equipment_tag": "leg_extension_curl",
+                "primary_split": "LEGS",
+                "split_rotation": "A",
+                "stability_tier": "S",
+            },
+            {
+                "id": "e1000000-0000-0000-0000-000000000004",
+                "canonical_name": "Standing Calf Raise",
+                "primary_muscle": "Calves",
+                "movement_pattern": "Plantar Flexion",
+                "equipment_tag": "machine",
+                "primary_split": "LEGS",
+                "split_rotation": "A",
+                "stability_tier": "S",
+            },
+        ]
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "user_profiles":
+                tbl.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = {"user_id": "u1"}
+            elif name == "user_equipment":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = [
+                    {"equipment_tag": "leg_extension_curl", "is_available": True},
+                    {"equipment_tag": "leg_press", "is_available": True},
+                    {"equipment_tag": "machine", "is_available": True},
+                ]
+            elif name == "workout_sessions":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "body_scans":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "exercises":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = legs_exercises
+                tbl.select.return_value.execute.return_value.data = legs_exercises
+            elif name == "exercise_aliases":
+                tbl.select.return_value.execute.return_value.data = []
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+
+        req = RoutineGenerateRequest(time_minutes=45, energy_score=4, split_type="LEGS_A")
+        with patch("services.coach_ai.has_gemini_key", return_value=False):
+            res = asyncio.run(generate_personalized_routine(mock_sb, "u1", req))
+
+        names = [ex.name for ex in res.exercises]
+        self.assertEqual(names[0], "Seated Leg Curl")
+        self.assertLess(names.index("45° Incline Leg Press"), names.index("Machine Leg Extension"))
+        self.assertEqual(names[-1], "Standing Calf Raise")
+        self.assertTrue(any("Slot 1:" in (ex.reasoning or "") for ex in res.exercises[:1]))
+
+    def test_coach_prompt_sequencing_and_cue_passthrough(self):
+        import asyncio
+        from unittest.mock import patch
+        from schemas.routine import RoutineGenerateRequest
+        from services.coach_ai import generate_personalized_routine
+        from services.plan_translator import translate_planned_exercises
+
+        captured_prompts = []
+
+        class DummyResp:
+            text = (
+                '{"split_name":"Legs Day A","focus_subtitle":"Quads","coach_rationale":"Ok",'
+                '"adjustment_summary":"Ok","exercises":[{"name":"Seated Leg Curl","primary_muscle":"Hamstrings",'
+                '"equipment_tag":"leg_extension_curl","sets":3,"target_reps":"10-12","target_weight_kg":45,'
+                '"rest_seconds":90,"biomechanical_cue":"CUSTOM AI CUE: Lean forward over lap pad.",'
+                '"reasoning":"Slot 1: Lubricate knee joint before squatting."}]}'
+            )
+
+        class DummyModels:
+            def generate_content(self, model, contents, config):
+                captured_prompts.append(contents)
+                return DummyResp()
+
+        class DummyGemini:
+            models = DummyModels()
+
+        db_ex = [
+            {
+                "id": "22222222-2222-2222-2222-222222222222",
+                "canonical_name": "Seated Leg Curl",
+                "primary_muscle": "Hamstrings",
+                "equipment_tag": "leg_extension_curl",
+                "primary_split": "LEGS",
+                "biomechanical_cue": "DEFAULT DB CUE",
+            }
+        ]
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "user_profiles":
+                tbl.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = {"user_id": "u1"}
+            elif name == "user_equipment":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = [
+                    {"equipment_tag": "leg_extension_curl", "is_available": True}
+                ]
+            elif name == "workout_sessions":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "body_scans":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "exercises":
+                tbl.select.return_value.execute.return_value.data = db_ex
+            elif name == "exercise_aliases":
+                tbl.select.return_value.execute.return_value.data = []
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+
+        req = RoutineGenerateRequest(time_minutes=30, energy_score=4, split_type="LEGS_A")
+        with patch("services.coach_ai.has_gemini_key", return_value=True), patch(
+            "services.coach_ai.get_gemini_client", return_value=DummyGemini()
+        ):
+            res = asyncio.run(generate_personalized_routine(mock_sb, "u1", req))
+
+        self.assertIn("JEFF NIPPARD SEQUENCING & JOINT-PREP RULES", captured_prompts[0])
+        self.assertEqual(res.exercises[0].biomechanical_cue, "CUSTOM AI CUE: Lean forward over lap pad.")
+        self.assertEqual(res.exercises[0].reasoning, "Slot 1: Lubricate knee joint before squatting.")
+
+        # Also test translator standalone passthrough fallback
+        translated = asyncio.run(
+            translate_planned_exercises(
+                mock_sb,
+                [{"name": "Seated Leg Curl", "biomechanical_cue": "", "reasoning": "Warmup"}],
+            )
+        )
+        self.assertEqual(translated[0].biomechanical_cue, "DEFAULT DB CUE")
+
+    def test_progression_session_grouping_e1rm_and_recovery_decay(self):
+        # Holds when rep ceiling is 12 and athlete only hit 10
+        hold = evaluate_exercise_progression(
+            "Leg Extension",
+            [{"weight_kg": 50, "reps": 10, "rpe": 8.0}],
+            [],
+            target_reps="10–12",
+            equipment_tag="leg_extension_curl",
+        )
+        self.assertEqual(hold.status, "Hold Load")
+
+        # Plateau when grouped across 2 distinct prior sessions with stalled e1RM @ RPE >= 9
+        plateau = evaluate_exercise_progression(
+            "Hack Squat",
+            [{"weight_kg": 100, "reps": 8, "rpe": 9.5}],
+            [
+                {"session_id": "s2", "weight_kg": 100, "reps": 8, "rpe": 9.0},
+                {"session_id": "s2", "weight_kg": 100, "reps": 8, "rpe": 9.5},
+                {"session_id": "s1", "weight_kg": 100, "reps": 8, "rpe": 9.0},
+            ],
+            target_reps="8–10",
+            equipment_tag="hack_squat",
+        )
+        self.assertEqual(plateau.status, "Plateau Detected")
+
+        # Elapsed time increases recovery percentage compared to fresh 0h session
+        fresh = compute_recovery_statuses({"Quadriceps"}, {"Quadriceps": 6}, {"Quadriceps": 0.0})
+        later = compute_recovery_statuses({"Quadriceps"}, {"Quadriceps": 6}, {"Quadriceps": 48.0})
+        self.assertLess(fresh[0].recovery_percent, later[0].recovery_percent)
+
+    def test_local_hs256_jwt_auth_and_non_ai_skips_byok(self):
+        import jwt
+        from unittest.mock import patch
+        from auth import clear_auth_caches, get_current_user
+
+        clear_auth_caches()
+        secret = "unit-test-super-secret-signing-key-32bytes"
+        token = jwt.encode(
+            {"sub": "user-uuid-123", "email": "coach@example.com", "role": "authenticated"},
+            secret,
+            algorithm="HS256",
+        )
+
+        queried_tables = []
+
+        def fake_table(name: str):
+            queried_tables.append(name)
+            tbl = MagicMock()
+            if name == "user_profiles":
+                tbl.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = {"role": "athlete"}
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+
+        with patch.dict(os.environ, {"SUPABASE_JWT_SECRET": secret}), patch(
+            "auth.get_supabase", return_value=mock_sb
+        ):
+            user = get_current_user(authorization=f"Bearer {token}")
+
+        self.assertEqual(user.user_id, "user-uuid-123")
+        self.assertEqual(user.email, "coach@example.com")
+        # Auth get_user network call was NOT invoked and user_api_keys was NOT touched
+        mock_sb.auth.get_user.assert_not_called()
+        self.assertNotIn("user_api_keys", queried_tables)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

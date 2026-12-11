@@ -9,6 +9,7 @@ import { useSupabaseAuth } from '@/lib/auth';
 import {
   clearActiveWorkout,
   getActiveWorkout,
+  saveActiveWorkout,
   type ActiveWorkoutState,
 } from '@/lib/activeWorkout';
 
@@ -26,6 +27,8 @@ export default function ReadinessPage() {
   const [estimatedFinish, setEstimatedFinish] = useState<string>('--:--');
   const [lastSessionInfo, setLastSessionInfo] = useState<string | null>(null);
   const [showByokPrompt, setShowByokPrompt] = useState<boolean>(false);
+  const [isLaunching, setIsLaunching] = useState<boolean>(false);
+  const [launchError, setLaunchError] = useState<string | null>(null);
   const [pendingReplaceWorkout, setPendingReplaceWorkout] = useState<ActiveWorkoutState | null>(null);
 
   const getExerciseCountBadge = (mins: number) => {
@@ -46,28 +49,27 @@ export default function ReadinessPage() {
   };
 
   useEffect(() => {
-    api.health();
-  }, []);
-
-  useEffect(() => {
     if (authLoading || !user) return;
 
     let mounted = true;
+    const dismissKey = `kinetic_hud_byok_prompt_dismissed_${user.id}`;
+    const dismissedPrompt = Boolean(localStorage.getItem(dismissKey));
+
     api
-      .getSessions(1, 0)
+      .getReadinessBootstrap()
       .then((res) => {
-        if (!mounted || !res.sessions?.length) return;
-        const latest = res.sessions[0];
-        const CYCLE = ['PULL_A', 'PUSH_A', 'LEGS_A', 'PULL_B', 'PUSH_B', 'LEGS_B'] as const;
-        const SPLIT_LABEL_MAP: Record<string, string> = {
-          PULL_A: 'Pull Day A',
-          PUSH_A: 'Push Day A',
-          LEGS_A: 'Legs Day A',
-          PULL_B: 'Pull Day B',
-          PUSH_B: 'Push Day B',
-          LEGS_B: 'Legs Day B',
-        };
-        if (latest.split_type) {
+        if (!mounted) return;
+        const latest = res.latest_session;
+        if (latest?.split_type) {
+          const CYCLE = ['PULL_A', 'PUSH_A', 'LEGS_A', 'PULL_B', 'PUSH_B', 'LEGS_B'] as const;
+          const SPLIT_LABEL_MAP: Record<string, string> = {
+            PULL_A: 'Pull Day A',
+            PUSH_A: 'Push Day A',
+            LEGS_A: 'Legs Day A',
+            PULL_B: 'Pull Day B',
+            PUSH_B: 'Push Day B',
+            LEGS_B: 'Legs Day B',
+          };
           const lastType = latest.split_type.toUpperCase();
           const idx = CYCLE.indexOf(lastType as (typeof CYCLE)[number]);
           const nextType = idx !== -1 ? CYCLE[(idx + 1) % CYCLE.length] : 'PULL_A';
@@ -75,20 +77,11 @@ export default function ReadinessPage() {
           setSplitName(nextLabel);
           setLastSessionInfo(`Last logged: ${latest.split_name || lastType} • Rotation suggests ${nextLabel}`);
         }
+        if (!dismissedPrompt && !res.has_gemini_key) {
+          setShowByokPrompt(true);
+        }
       })
       .catch(() => {});
-
-    const dismissKey = `kinetic_hud_byok_prompt_dismissed_${user.id}`;
-    if (!localStorage.getItem(dismissKey)) {
-      api
-        .getProfile()
-        .then((prof) => {
-          if (mounted && prof && !prof.has_gemini_key) {
-            setShowByokPrompt(true);
-          }
-        })
-        .catch(() => {});
-    }
 
     return () => {
       mounted = false;
@@ -155,30 +148,62 @@ export default function ReadinessPage() {
     return list.join(' • ');
   };
 
-  const proceedToWorkout = () => {
-    if (plannerMode === 'translate') {
-      if (!customPlanText.trim()) return;
-      sessionStorage.setItem('custom_plan_translate', customPlanText.trim());
-      const params = new URLSearchParams({
-        launch: '1',
-        mode: 'translate',
-        time: timeMinutes.toString(),
-        energy: energyScore.toString(),
-        soreness_text: sorenessText.trim(),
-      });
-      router.push(`/workout?${params.toString()}`);
-      return;
-    }
+  const proceedToWorkout = async () => {
+    if (!user?.id) return;
+    if (plannerMode === 'translate' && !customPlanText.trim()) return;
 
-    sessionStorage.removeItem('custom_plan_translate');
-    const params = new URLSearchParams({
-      launch: '1',
-      time: timeMinutes.toString(),
-      energy: energyScore.toString(),
-      soreness_text: sorenessText.trim(),
-      split: splitName,
-    });
-    router.push(`/workout?${params.toString()}`);
+    setIsLaunching(true);
+    setLaunchError(null);
+    const trimmedSoreness = sorenessText.trim();
+
+    try {
+      const data =
+        plannerMode === 'translate'
+          ? await api.translatePlan({
+              plan_text: customPlanText.trim(),
+              time_minutes: timeMinutes,
+              energy_score: energyScore,
+              soreness_text: trimmedSoreness,
+            })
+          : await api.generateRoutine({
+              time_minutes: timeMinutes,
+              energy_score: energyScore,
+              soreness_flags: trimmedSoreness ? [trimmedSoreness] : [],
+              soreness_text: trimmedSoreness,
+              split_name: splitName,
+            });
+
+      if (!data.exercises || data.exercises.length === 0) {
+        throw new Error('Coach AI returned an empty routine. Please adjust your equipment or notes and retry.');
+      }
+
+      const firstEx = data.exercises[0];
+      saveActiveWorkout(user.id, {
+        splitName: data.split_name || splitName,
+        splitType: data.split_type || 'PULL_A',
+        focusSubtitle: data.focus_subtitle || 'Scientific Hypertrophy Prescription',
+        coachRationale: data.coach_rationale || '',
+        adjustmentSummary: data.adjustment_summary || '',
+        rawPlanText: data.raw_plan_text || null,
+        energyScore,
+        sorenessFlags: trimmedSoreness ? [trimmedSoreness] : [],
+        exercises: data.exercises,
+        completedSets: [],
+        currentExIndex: 0,
+        currentSetNumber: 1,
+        stage: 'staging',
+        sessionStartTime: Date.now(),
+        restEndTime: null,
+        restRemainingWhenPaused: firstEx.rest_seconds || 120,
+      });
+
+      sessionStorage.removeItem('custom_plan_translate');
+      router.push('/workout');
+    } catch (e) {
+      setLaunchError(e instanceof Error ? e.message : 'Failed to build workout plan. Your inputs are preserved.');
+    } finally {
+      setIsLaunching(false);
+    }
   };
 
   const handleLaunchWorkout = () => {
@@ -189,7 +214,7 @@ export default function ReadinessPage() {
       setPendingReplaceWorkout(existing);
       return;
     }
-    proceedToWorkout();
+    void proceedToWorkout();
   };
 
   const handleConfirmReplace = () => {
@@ -197,7 +222,7 @@ export default function ReadinessPage() {
       clearActiveWorkout(user.id);
     }
     setPendingReplaceWorkout(null);
-    proceedToWorkout();
+    void proceedToWorkout();
   };
 
   return (
@@ -504,18 +529,44 @@ export default function ReadinessPage() {
             </section>
 
             <section className="flex flex-col space-y-2 pt-2">
+              {launchError && (
+                <div className="p-3 rounded-xl bg-[#ef4444]/15 border border-[#ef4444]/40 text-xs text-[#ffb4ab] flex items-start justify-between gap-2">
+                  <span>{launchError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setLaunchError(null)}
+                    className="text-[#ffb4ab] hover:text-white shrink-0"
+                    aria-label="Dismiss error"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">close</span>
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={handleLaunchWorkout}
-                disabled={plannerMode === 'translate' && !customPlanText.trim()}
+                disabled={isLaunching || (plannerMode === 'translate' && !customPlanText.trim())}
                 className="w-full min-h-[54px] py-3.5 px-4 rounded-xl bg-[#4edea3] hover:bg-[#10b981] text-[#003824] font-headline text-[17px] font-bold flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50"
               >
-                <span>
-                  {plannerMode === 'translate'
-                    ? 'Translate Plan to Visual HUD'
-                    : `Start Workout • ${timeMinutes} Mins`}
-                </span>
-                <span className="material-symbols-outlined text-[20px]">arrow_forward</span>
+                {isLaunching ? (
+                  <>
+                    <span className="w-5 h-5 border-2 border-[#003824] border-t-transparent rounded-full animate-spin" />
+                    <span className="text-sm uppercase tracking-wider">
+                      {plannerMode === 'translate'
+                        ? 'Translating Plan & Vision GIFs...'
+                        : 'Coach AI Assembling Routine...'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      {plannerMode === 'translate'
+                        ? 'Translate Plan to Visual HUD'
+                        : `Start Workout • ${timeMinutes} Mins`}
+                    </span>
+                    <span className="material-symbols-outlined text-[20px]">arrow_forward</span>
+                  </>
+                )}
               </button>
               <div className="flex items-center justify-center gap-1.5 text-[#86948a] font-metric text-[11px]">
                 <span className="material-symbols-outlined text-[14px]">history_toggle_off</span>

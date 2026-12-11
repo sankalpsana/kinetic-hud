@@ -3,7 +3,7 @@
 import json
 from fastapi import APIRouter, Depends, HTTPException
 
-from auth import AuthenticatedUser, get_current_user
+from auth import AuthenticatedUser, get_current_ai_user, get_current_user
 from config import GEMINI_MODEL, get_gemini_client, get_supabase, has_gemini_key, raise_if_personal_key_error
 from schemas.equipment import (
     EquipmentDisambiguateCandidate,
@@ -118,7 +118,7 @@ def toggle_equipment(
 @router.post("/search-disambiguate", response_model=EquipmentDisambiguateResponse)
 def disambiguate_equipment(
     req: EquipmentDisambiguateRequest,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_ai_user),
 ):
     """Use Gemini Flash + grounded exercise_assets.json catalog to return 2-4 visual machine variants."""
     clean_query = req.query.strip()

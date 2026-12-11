@@ -73,6 +73,7 @@ class MediatorMatchResponse(BaseModel):
     canonical_name: str
     source: str
     latency_ms: float
+    last_weight_kg: Optional[float] = None
     exercise: Dict[str, Any]
 
 

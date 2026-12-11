@@ -3,7 +3,7 @@
 import time
 from fastapi import APIRouter, Depends, HTTPException
 
-from auth import AuthenticatedUser, get_current_user
+from auth import AuthenticatedUser, get_current_ai_user, get_current_user, resolve_user_key_status
 from config import get_supabase
 from schemas.routine import (
     FlagExerciseRequest,
@@ -18,9 +18,30 @@ from schemas.routine import (
 )
 from services.coach_ai import generate_personalized_routine
 from services.plan_translator import resolve_single_exercise, translate_raw_plan
-from services.progression import audit_session_sets
+from services.progression import audit_session_sets, compute_split_volume_delta
 
 router = APIRouter(tags=["routine"])
+
+
+@router.get("/api/readiness/bootstrap")
+def readiness_bootstrap(user: AuthenticatedUser = Depends(get_current_user)):
+    """Single-shot bootstrap for /readiness: latest session split + BYOK key status."""
+    supabase = get_supabase()
+    res = (
+        supabase.table("workout_sessions")
+        .select("id, split_type, split_name, created_at")
+        .eq("user_id", user.user_id)
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    latest = res.data[0] if res.data else None
+    resolved = resolve_user_key_status(user, bind_to_request=False)
+    return {
+        "status": "online",
+        "latest_session": latest,
+        "has_gemini_key": resolved.has_personal_gemini_key,
+    }
 
 
 @router.get("/api/exercises")
@@ -39,7 +60,7 @@ def list_exercises(user: AuthenticatedUser = Depends(get_current_user)):
 @router.post("/api/routine/generate", response_model=RoutineGenerateResponse)
 async def generate_routine(
     req: RoutineGenerateRequest,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_ai_user),
 ):
     """Personalized Gemini Coach workout generator scoped to the authenticated user."""
     supabase = get_supabase()
@@ -49,7 +70,7 @@ async def generate_routine(
 @router.post("/api/routine/translate", response_model=RoutineGenerateResponse)
 async def translate_routine(
     req: RoutineTranslateRequest,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_ai_user),
 ):
     """Parse pasted workout plan text and translate via Match-or-Create into visual workout cards."""
     supabase = get_supabase()
@@ -66,7 +87,7 @@ async def translate_routine(
 @router.post("/api/routine/match", response_model=MediatorMatchResponse)
 async def match_exercise(
     req: MediatorMatchRequest,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_ai_user),
 ):
     """Match-or-Create Mediator: alias cache -> >=0.8 semantic match -> synthesize new exercise + Vision GIF."""
     start_time = time.perf_counter()
@@ -80,13 +101,32 @@ async def match_exercise(
         query=clean_query,
         allow_create=req.allow_create,
     )
+    canonical_id = str(matched_row.get("id") or "")
+    last_weight_kg = None
+    if "-" in canonical_id:
+        try:
+            w_res = (
+                supabase.table("set_logs")
+                .select("weight_kg, workout_sessions!inner(user_id)")
+                .eq("exercise_id", canonical_id)
+                .eq("workout_sessions.user_id", user.user_id)
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            if w_res.data and float(w_res.data[0].get("weight_kg") or 0) > 0:
+                last_weight_kg = float(w_res.data[0]["weight_kg"])
+        except Exception as exc:
+            print(f"Match last_weight lookup note: {exc}")
+
     latency = (time.perf_counter() - start_time) * 1000
     return MediatorMatchResponse(
         query=req.query,
-        canonical_id=str(matched_row.get("id") or ""),
+        canonical_id=canonical_id,
         canonical_name=str(matched_row.get("canonical_name") or clean_query),
         source=source,
         latency_ms=round(latency, 2),
+        last_weight_kg=last_weight_kg,
         exercise=matched_row,
     )
 
@@ -144,15 +184,23 @@ def log_routine(
         session_id=session_id,
         sets_list=completed_sets,
     )
+    split_type_val = req.split_type or "PULL_A"
+    volume_delta = compute_split_volume_delta(
+        supabase=supabase,
+        user_id=user.user_id,
+        split_type=split_type_val,
+        current_session_id=session_id,
+        current_volume_kg=volume_kg,
+    )
 
     return RoutineLogResponse(
         session_id=session_id,
-        split_type=req.split_type or "PULL_A",
+        split_type=split_type_val,
         split_name=req.split_name,
         duration_minutes=req.duration_minutes,
         total_volume_kg=volume_kg,
         completed_sets=hard_sets,
-        volume_delta_kg=round(volume_kg * 0.04, 1),
+        volume_delta_kg=volume_delta,
         progression_verdicts=verdicts,
         recovery_statuses=recovery_statuses,
     )

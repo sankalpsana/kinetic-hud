@@ -100,7 +100,9 @@ def search_asset_catalog(
             score += 2.0
 
         if score > 0:
-            scored.append((score, dict(entry)))
+            item = dict(entry)
+            item["catalog_score"] = round(score, 2)
+            scored.append((score, item))
 
     scored.sort(key=lambda pair: pair[0], reverse=True)
     return [item for _, item in scored[:limit]]
@@ -153,15 +155,54 @@ async def _fetch_gif_first_frame_jpeg(client: httpx.AsyncClient, url: str) -> by
         return None
 
 
+def _is_high_confidence_gif_match(
+    exercise_name: str,
+    primary_muscle: str,
+    candidates: List[Dict[str, Any]],
+) -> bool:
+    """Return True when top catalog candidate already matches unambiguously without Vision API round-trips."""
+    if not candidates:
+        return False
+    top = candidates[0]
+    q_tokens = _tokenize(exercise_name)
+    name_l = str(top.get("name") or "").lower()
+    cand_tokens = _tokenize(name_l)
+    if not q_tokens or not cand_tokens:
+        return False
+
+    q_norm = " ".join(sorted(q_tokens))
+    c_norm = " ".join(sorted(cand_tokens))
+    exact_token_match = q_tokens.issubset(cand_tokens) or q_norm == c_norm
+    overlap_ratio = len(q_tokens & cand_tokens) / max(1, len(q_tokens))
+    top_score = float(top.get("catalog_score") or 0.0)
+    second_score = float(candidates[1].get("catalog_score") or 0.0) if len(candidates) > 1 else 0.0
+
+    muscle_l = (primary_muscle or "").lower()
+    muscle_terms = set(MUSCLE_SYNONYMS.get(muscle_l, [])) | _tokenize(muscle_l)
+    target_l = f"{top.get('target_muscle', '')} {top.get('body_part', '')}".lower()
+    muscle_matches = not muscle_terms or any(m in target_l for m in muscle_terms)
+
+    if exact_token_match and muscle_matches and top_score >= 10.0:
+        return True
+    if overlap_ratio >= 0.75 and muscle_matches and top_score >= 12.0 and (top_score - second_score) >= 3.0:
+        return True
+    return False
+
+
 async def score_gifs_with_gemini_vision(
     exercise_name: str,
     movement_pattern: str,
     primary_muscle: str,
     candidates: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """Use Gemini Vision to visually inspect candidate GIF frames and rank the best match."""
+    """Use fast deterministic catalog gate first; invoke Gemini Vision only for ambiguous matches."""
     if not candidates:
         return []
+    if _is_high_confidence_gif_match(exercise_name, primary_muscle, candidates):
+        fast_ranked = [dict(c) for c in candidates]
+        fast_ranked[0]["vision_score"] = 0.95
+        fast_ranked[0]["vision_reason"] = "High-confidence deterministic catalog match"
+        return fast_ranked
     if len(candidates) == 1 or not has_gemini_key():
         return candidates
 

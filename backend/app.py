@@ -72,6 +72,7 @@ modal_image = (
         "pillow>=10.0.0",
         "httpx>=0.27.0",
         "cryptography>=43.0.0",
+        "PyJWT[crypto]>=2.8.0",
     )
     .env({"PYTHONPATH": "/root/backend"})
     .add_local_dir(
@@ -90,6 +91,8 @@ elif os.environ.get("SUPABASE_SERVICE_ROLE_KEY") and os.environ.get("GEMINI_API_
     local_env_keys = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY"]
     if os.environ.get("KEY_ENCRYPTION_SECRET"):
         local_env_keys.append("KEY_ENCRYPTION_SECRET")
+    if os.environ.get("SUPABASE_JWT_SECRET"):
+        local_env_keys.append("SUPABASE_JWT_SECRET")
     secrets_list.append(modal.Secret.from_local_environ(local_env_keys))
 else:
     secrets_list.append(modal.Secret.from_name("kinetic-hud-secrets"))

@@ -141,6 +141,17 @@ export const api = {
     ),
 
   // Routine & Mediator
+  getReadinessBootstrap: () =>
+    apiRequest<{
+      status: string;
+      latest_session: {
+        id: string;
+        split_type?: string;
+        split_name?: string;
+        created_at?: string;
+      } | null;
+      has_gemini_key: boolean;
+    }>('/api/readiness/bootstrap'),
   listExercises: () => apiRequest<{ exercises: CanonicalExerciseOption[] }>('/api/exercises'),
   generateRoutine: (payload: {
     time_minutes: number;
@@ -171,6 +182,7 @@ export const api = {
       canonical_name: string;
       source: string;
       latency_ms: number;
+      last_weight_kg?: number | null;
       exercise: Record<string, unknown>;
     }>('/api/routine/match', {
       method: 'POST',

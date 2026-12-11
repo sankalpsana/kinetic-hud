@@ -8,7 +8,7 @@ from auth import AuthenticatedUser, get_current_user
 from config import get_supabase
 from schemas.routine import RoutineLogResponse
 from schemas.sessions import SessionUpdateRequest, SetCreateRequest, SetUpdateRequest
-from services.progression import audit_session_sets
+from services.progression import audit_session_sets, compute_split_volume_delta
 
 router = APIRouter(tags=["sessions"])
 
@@ -252,11 +252,29 @@ def recalculate_session(
     )
     sets = sets_res.data or []
 
+    elapsed_hours = 0.0
+    if session.get("created_at"):
+        try:
+            dt = datetime.fromisoformat(str(session["created_at"]).replace("Z", "+00:00"))
+            elapsed_hours = max(0.0, (datetime.now(timezone.utc) - dt).total_seconds() / 3600.0)
+        except Exception:
+            elapsed_hours = 0.0
+
     verdicts, recovery_statuses, total_volume, hard_sets = audit_session_sets(
         supabase=supabase,
         user_id=user.user_id,
         session_id=session_id,
         sets_list=sets,
+        session_elapsed_hours=elapsed_hours,
+    )
+    split_type_val = session.get("split_type") or "PULL_A"
+    volume_delta = compute_split_volume_delta(
+        supabase=supabase,
+        user_id=user.user_id,
+        split_type=split_type_val,
+        current_session_id=str(session_id),
+        current_volume_kg=total_volume,
+        current_created_at=session.get("created_at"),
     )
 
     supabase.table("workout_sessions").update(
@@ -268,12 +286,12 @@ def recalculate_session(
 
     return RoutineLogResponse(
         session_id=str(session_id),
-        split_type=session.get("split_type") or "PULL_A",
+        split_type=split_type_val,
         split_name=session.get("split_name") or "Workout",
         duration_minutes=session.get("duration_minutes", 0),
         total_volume_kg=total_volume,
         completed_sets=hard_sets,
-        volume_delta_kg=round(total_volume * 0.04, 1),
+        volume_delta_kg=volume_delta,
         progression_verdicts=verdicts,
         recovery_statuses=recovery_statuses,
     )

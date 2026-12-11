@@ -1,11 +1,16 @@
-const CACHE_NAME = 'kinetic-hud-cache-v1';
+const CACHE_NAME = 'kinetic-hud-cache-v2';
 const PRECACHE_URLS = [
   '/',
   '/readiness',
   '/workout',
   '/equipment',
   '/summary',
-  '/manifest.json'
+  '/manifest.json',
+  '/logo.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+  '/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {

@@ -4,7 +4,13 @@ from datetime import datetime, timezone
 from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException
 
-from auth import AuthenticatedUser, get_current_user
+from auth import (
+    AuthenticatedUser,
+    get_current_ai_user,
+    get_current_user,
+    invalidate_user_auth_cache,
+    resolve_user_key_status,
+)
 from config import GEMINI_MODEL, get_gemini_client, get_supabase
 from schemas.profile import (
     BodyCompPhotoScanRequest,
@@ -20,10 +26,11 @@ router = APIRouter(prefix="/api/profile", tags=["profile"])
 
 
 def _with_key_status(row: Dict[str, Any], user: AuthenticatedUser) -> Dict[str, Any]:
+    resolved = resolve_user_key_status(user, bind_to_request=False)
     return {
         **row,
-        "has_gemini_key": user.has_personal_gemini_key,
-        "gemini_key_last4": user.gemini_key_last4,
+        "has_gemini_key": resolved.has_personal_gemini_key,
+        "gemini_key_last4": resolved.gemini_key_last4,
     }
 
 
@@ -113,6 +120,7 @@ def save_personal_gemini_key(
         },
         on_conflict="user_id",
     ).execute()
+    invalidate_user_auth_cache(user.user_id)
 
     return {"success": True, "has_gemini_key": True, "gemini_key_last4": last4}
 
@@ -122,13 +130,14 @@ def delete_personal_gemini_key(user: AuthenticatedUser = Depends(get_current_use
     """Remove the user's personal Gemini API key so the account reverts to shared fallback."""
     supabase = get_supabase()
     supabase.table("user_api_keys").delete().eq("user_id", user.user_id).execute()
+    invalidate_user_auth_cache(user.user_id)
     return {"success": True, "has_gemini_key": False, "gemini_key_last4": None}
 
 
 @router.post("/scan-body-comp")
 async def scan_body_composition_photo(
     req: BodyCompPhotoScanRequest,
-    user: AuthenticatedUser = Depends(get_current_user),
+    user: AuthenticatedUser = Depends(get_current_ai_user),
 ):
     """Parse an uploaded ACCUNIQ / InBody / DEXA report photo into structured draft metrics."""
     extracted = await parse_body_comp_photo(

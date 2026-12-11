@@ -16,6 +16,47 @@ import {
 } from '@/lib/activeWorkout';
 import type { CompletedSet, ExerciseItem } from '@/types/workout';
 
+const AUTO_REST_KEY = 'kinetic_hud_auto_rest';
+
+function parseDefaultReps(targetReps?: string): number {
+  if (!targetReps) return 10;
+  const nums = targetReps.match(/\d+/g)?.map(Number) || [];
+  if (nums.length === 0) return 10;
+  return nums[0];
+}
+
+function playRestCompleteAlert(): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([180, 90, 180]);
+    }
+  } catch {
+    // Ignore vibration errors
+  }
+
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [0, 0.18].forEach((offset) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = offset === 0 ? 880 : 1046.5;
+      gain.gain.setValueAtTime(0.08, ctx.currentTime + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + offset);
+      osc.stop(ctx.currentTime + offset + 0.15);
+    });
+  } catch {
+    // Audio playback may require user gesture on some devices
+  }
+}
+
 function WorkoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -54,10 +95,15 @@ function WorkoutContent() {
 
   const [weight, setWeight] = useState<number>(35.0);
   const [reps, setReps] = useState<number>(10);
+  const [rpe, setRpe] = useState<number>(8.5);
   const [sessionStartTime, setSessionStartTime] = useState<number>(() => Date.now());
   const [restEndTime, setRestEndTime] = useState<number | null>(null);
   const [restRemainingWhenPaused, setRestRemainingWhenPaused] = useState<number>(120);
   const [restSeconds, setRestSeconds] = useState<number>(120);
+  const [autoStartRest, setAutoStartRest] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return localStorage.getItem(AUTO_REST_KEY) !== '0';
+  });
 
   const [showSwapModal, setShowSwapModal] = useState<boolean>(false);
   const [swapTargetIndex, setSwapTargetIndex] = useState<number>(0);
@@ -66,6 +112,7 @@ function WorkoutContent() {
     canonical_name: string;
     latency_ms: number;
     source: string;
+    last_weight_kg?: number | null;
     exercise: Record<string, unknown>;
   } | null>(null);
   const [isMatching, setIsMatching] = useState<boolean>(false);
@@ -73,6 +120,7 @@ function WorkoutContent() {
 
   const initializedRef = useRef<boolean>(false);
   const lastLoggedKeyRef = useRef<string | null>(null);
+  const notifiedTimerEndRef = useRef<number | null>(null);
 
   // Entry & Persistence Restoration
   useEffect(() => {
@@ -147,6 +195,8 @@ function WorkoutContent() {
             setRestRemainingWhenPaused(initialRest);
             setRestSeconds(initialRest);
             setWeight(firstEx.target_weight_kg || 35.0);
+            setReps(parseDefaultReps(firstEx.target_reps));
+            setRpe(8.5);
             setHasSession(true);
             lastLoggedKeyRef.current = null;
             sessionStorage.removeItem('custom_plan_translate');
@@ -176,6 +226,9 @@ function WorkoutContent() {
       if (stored && stored.exercises.length > 0) {
         const idx = Math.min(stored.currentExIndex || 0, stored.exercises.length - 1);
         const curEx = stored.exercises[idx];
+        const curDone = (stored.completedSets || []).filter(
+          (s) => s.exercise_id === curEx?.exercise_id
+        );
         const liveRest =
           stored.restEndTime && stored.restEndTime > Date.now()
             ? Math.max(0, Math.ceil((stored.restEndTime - Date.now()) / 1000))
@@ -192,13 +245,14 @@ function WorkoutContent() {
         setSorenessFlags(stored.sorenessFlags || []);
         setCompletedSets(stored.completedSets || []);
         setCurrentExIndex(idx);
-        setCurrentSetNumber(stored.currentSetNumber || 1);
+        setCurrentSetNumber(stored.currentSetNumber || curDone.length + 1);
         setStage(stored.stage || 'staging');
         setSessionStartTime(stored.sessionStartTime || Date.now());
         setRestEndTime(stored.restEndTime && stored.restEndTime > Date.now() ? stored.restEndTime : null);
         setRestRemainingWhenPaused(liveRest);
         setRestSeconds(liveRest);
-        setWeight(curEx?.target_weight_kg || 35.0);
+        setWeight(curDone[curDone.length - 1]?.weight_kg ?? (curEx?.target_weight_kg || 35.0));
+        setReps(curDone[curDone.length - 1]?.reps ?? parseDefaultReps(curEx?.target_reps));
         setHasSession(true);
       } else {
         setHasSession(false);
@@ -256,15 +310,20 @@ function WorkoutContent() {
     restRemainingWhenPaused,
   ]);
 
-  // Timestamp-accurate rest timer countdown across tab switches
+  // Timestamp-accurate rest timer countdown across tab switches with completion alert
   const isTimerRunning = restEndTime !== null;
 
   useEffect(() => {
     if (!restEndTime) return;
+    const activeEnd = restEndTime;
     const tick = () => {
-      const remaining = Math.max(0, Math.ceil((restEndTime - Date.now()) / 1000));
+      const remaining = Math.max(0, Math.ceil((activeEnd - Date.now()) / 1000));
       setRestSeconds(remaining);
       if (remaining <= 0) {
+        if (notifiedTimerEndRef.current !== activeEnd) {
+          notifiedTimerEndRef.current = activeEnd;
+          playRestCompleteAlert();
+        }
         setRestEndTime(null);
         setRestRemainingWhenPaused(0);
       }
@@ -293,15 +352,73 @@ function WorkoutContent() {
     target_division: 'lats',
   };
 
+  const findNextIncompleteIndex = (
+    fromIdx: number,
+    list: ExerciseItem[],
+    setsSnapshot: CompletedSet[]
+  ): number | null => {
+    if (list.length === 0) return null;
+    for (let offset = 1; offset < list.length; offset += 1) {
+      const candidateIdx = (fromIdx + offset) % list.length;
+      const ex = list[candidateIdx];
+      const doneCount = setsSnapshot.filter((s) => s.exercise_id === ex.exercise_id).length;
+      if (doneCount < (ex.sets || 3)) {
+        return candidateIdx;
+      }
+    }
+    return null;
+  };
+
+  const selectExercise = (targetIdx: number, switchToActive = false) => {
+    if (exercises.length === 0) return;
+    const clampedIdx = Math.max(0, Math.min(targetIdx, exercises.length - 1));
+    const targetEx = exercises[clampedIdx];
+    const exSets = completedSets.filter((s) => s.exercise_id === targetEx.exercise_id);
+    const latestLogged = exSets[exSets.length - 1];
+    const targetRest = targetEx.rest_seconds || 120;
+
+    setCurrentExIndex(clampedIdx);
+    setCurrentSetNumber(exSets.length + 1);
+    setWeight(latestLogged ? latestLogged.weight_kg : targetEx.target_weight_kg || 35.0);
+    setReps(latestLogged ? latestLogged.reps : parseDefaultReps(targetEx.target_reps));
+    setRpe(8.5);
+    setRestEndTime(null);
+    setRestRemainingWhenPaused(targetRest);
+    setRestSeconds(targetRest);
+    lastLoggedKeyRef.current = null;
+    if (switchToActive) {
+      setStage('active');
+    }
+  };
+
   const moveExercise = (index: number, direction: 'up' | 'down') => {
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= exercises.length) return;
+
     setExercises((prev) => {
       const copy = [...prev];
-      const targetIndex = direction === 'up' ? index - 1 : index + 1;
-      if (targetIndex < 0 || targetIndex >= copy.length) return prev;
       const temp = copy[index];
       copy[index] = copy[targetIndex];
       copy[targetIndex] = temp;
       return copy;
+    });
+
+    setCurrentExIndex((cur) => {
+      if (cur === index) return targetIndex;
+      if (cur === targetIndex) return index;
+      return cur;
+    });
+  };
+
+  const handleToggleAutoStartRest = () => {
+    setAutoStartRest((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(AUTO_REST_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
     });
   };
 
@@ -360,8 +477,10 @@ function WorkoutContent() {
       set_number: currentSetNumber,
       weight_kg: weight,
       reps,
-      rpe: 8.5,
+      rpe,
     };
+    const nextSets = [...completedSets, newLog];
+
     setCompletedSets((prev) => {
       const prevForEx = prev.filter((s) => s.exercise_id === currentExercise.exercise_id);
       if (
@@ -374,29 +493,91 @@ function WorkoutContent() {
     });
 
     const defRest = currentExercise.rest_seconds || 120;
-    setRestEndTime(null);
+    const startAutoRest = (sec: number) => {
+      if (autoStartRest) {
+        setRestEndTime(Date.now() + sec * 1000);
+      } else {
+        setRestEndTime(null);
+      }
+      setRestRemainingWhenPaused(sec);
+      setRestSeconds(sec);
+    };
 
     if (currentSetNumber < targetSets) {
       setCurrentSetNumber((prev) => prev + 1);
-      setRestRemainingWhenPaused(defRest);
-      setRestSeconds(defRest);
-    } else if (currentExIndex < exercises.length - 1) {
-      const nextIdx = currentExIndex + 1;
-      const nextEx = exercises[nextIdx];
-      const nextRest = nextEx.rest_seconds || 120;
-      const existingNextCount = completedSets.filter(
-        (s) => s.exercise_id === nextEx.exercise_id
-      ).length;
-      setCurrentExIndex(nextIdx);
-      setCurrentSetNumber(existingNextCount + 1);
-      setWeight(nextEx.target_weight_kg);
-      setRestRemainingWhenPaused(nextRest);
-      setRestSeconds(nextRest);
+      startAutoRest(defRest);
     } else {
-      setCurrentSetNumber(targetSets + 1);
-      setRestRemainingWhenPaused(defRest);
-      setRestSeconds(defRest);
+      const nextIncompleteIdx = findNextIncompleteIndex(currentExIndex, exercises, nextSets);
+      if (nextIncompleteIdx !== null) {
+        const nextEx = exercises[nextIncompleteIdx];
+        const existingNextSets = nextSets.filter((s) => s.exercise_id === nextEx.exercise_id);
+        const latestNext = existingNextSets[existingNextSets.length - 1];
+        setCurrentExIndex(nextIncompleteIdx);
+        setCurrentSetNumber(existingNextSets.length + 1);
+        setWeight(latestNext ? latestNext.weight_kg : nextEx.target_weight_kg || 35.0);
+        setReps(latestNext ? latestNext.reps : parseDefaultReps(nextEx.target_reps));
+        setRpe(8.5);
+        startAutoRest(defRest);
+      } else {
+        setCurrentSetNumber(targetSets + 1);
+        setRestEndTime(null);
+        setRestRemainingWhenPaused(defRest);
+        setRestSeconds(defRest);
+      }
     }
+  };
+
+  const handleEditLoggedSet = (
+    exerciseId: string,
+    setNumber: number,
+    patch: { weight_kg: number; reps: number; rpe: number }
+  ) => {
+    setCompletedSets((prev) =>
+      prev.map((s) =>
+        s.exercise_id === exerciseId && s.set_number === setNumber
+          ? { ...s, ...patch }
+          : s
+      )
+    );
+    if (exerciseId === currentExercise.exercise_id) {
+      setWeight(patch.weight_kg);
+      setReps(patch.reps);
+    }
+  };
+
+  const handleDeleteLoggedSet = (exerciseId: string, setNumber: number) => {
+    lastLoggedKeyRef.current = null;
+    setCompletedSets((prev) => {
+      let runningSetNum = 0;
+      const updated: CompletedSet[] = [];
+      for (const s of prev) {
+        if (s.exercise_id === exerciseId) {
+          if (s.set_number === setNumber) continue;
+          runningSetNum += 1;
+          updated.push({ ...s, set_number: runningSetNum });
+        } else {
+          updated.push(s);
+        }
+      }
+      if (exerciseId === currentExercise.exercise_id) {
+        setCurrentSetNumber(runningSetNum + 1);
+      }
+      return updated;
+    });
+  };
+
+  const handleAddSet = () => {
+    lastLoggedKeyRef.current = null;
+    const exSetsCount = completedSets.filter(
+      (s) => s.exercise_id === currentExercise.exercise_id
+    ).length;
+
+    setExercises((prev) =>
+      prev.map((ex, idx) =>
+        idx === currentExIndex ? { ...ex, sets: (ex.sets || 3) + 1 } : ex
+      )
+    );
+    setCurrentSetNumber(exSetsCount + 1);
   };
 
   const handleSearchSwap = async () => {
@@ -414,11 +595,18 @@ function WorkoutContent() {
 
   const handleApplySwap = () => {
     if (!swapMatchResult?.canonical_name) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const matchEx = (swapMatchResult.exercise || {}) as any;
+    const realPriorWeight =
+      typeof swapMatchResult.last_weight_kg === 'number' && swapMatchResult.last_weight_kg > 0
+        ? swapMatchResult.last_weight_kg
+        : typeof matchEx.last_weight_kg === 'number' && matchEx.last_weight_kg > 0
+        ? matchEx.last_weight_kg
+        : null;
+
     setExercises((prev) => {
       const updated = [...prev];
       const target = updated[swapTargetIndex];
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const matchEx = (swapMatchResult.exercise || {}) as any;
       if (target) {
         updated[swapTargetIndex] = {
           ...target,
@@ -437,6 +625,8 @@ function WorkoutContent() {
           target_division: matchEx.target_division || target.target_division,
           resistance_profile: matchEx.resistance_profile || target.resistance_profile,
           stability_tier: matchEx.stability_tier || target.stability_tier,
+          target_weight_kg: realPriorWeight ?? target.target_weight_kg,
+          rest_seconds: Number(matchEx.rest_default_seconds || target.rest_seconds || 120),
           verification_status: matchEx.verification_status || 'verified',
           created_by_ai: Boolean(matchEx.created_by_ai),
           substitution_applied: `Match-or-Create via ${swapMatchResult.source} (${swapMatchResult.latency_ms}ms)`,
@@ -444,6 +634,11 @@ function WorkoutContent() {
       }
       return updated;
     });
+
+    if (swapTargetIndex === currentExIndex && realPriorWeight !== null) {
+      setWeight(realPriorWeight);
+    }
+
     setShowSwapModal(false);
     setSwapQuery('');
     setSwapMatchResult(null);
@@ -462,7 +657,7 @@ function WorkoutContent() {
               set_number: 1,
               weight_kg: weight,
               reps,
-              rpe: 8.5,
+              rpe,
             },
           ];
 
@@ -519,7 +714,6 @@ function WorkoutContent() {
             </span>
           </div>
         ) : !hasSession || exercises.length === 0 ? (
-          /* Empty State when navigated directly with no active/staged workout */
           <div className="mt-8 bg-[#181b25] border border-[#2b3548] rounded-2xl p-6 text-center flex flex-col items-center gap-3 shadow-lg">
             <div className="w-12 h-12 rounded-full bg-[#4edea3]/10 border border-[#4edea3]/30 flex items-center justify-center text-[#4edea3]">
               <span className="material-symbols-outlined text-[28px]">fitness_center</span>
@@ -544,17 +738,24 @@ function WorkoutContent() {
             coachRationale={coachRationale}
             adjustmentSummary={adjustmentSummary}
             exercises={exercises}
+            completedSets={completedSets}
+            currentExIndex={currentExIndex}
             onMoveExercise={moveExercise}
             onOpenSwap={(idx) => {
               setSwapTargetIndex(idx);
               setShowSwapModal(true);
             }}
             onExpandExercise={(ex) => setDetailExercise(ex)}
+            onDoNow={(idx) => selectExercise(idx, true)}
             onStartWorkout={() => {
               setStage('active');
               const cur = exercises[currentExIndex] || exercises[0];
               if (cur) {
-                setWeight(cur.target_weight_kg || 35.0);
+                const doneForCur = completedSets.filter((s) => s.exercise_id === cur.exercise_id);
+                const latest = doneForCur[doneForCur.length - 1];
+                setWeight(latest ? latest.weight_kg : cur.target_weight_kg || 35.0);
+                setReps(latest ? latest.reps : parseDefaultReps(cur.target_reps));
+                setCurrentSetNumber(doneForCur.length + 1);
                 const defRest = cur.rest_seconds || 120;
                 if (!restEndTime) {
                   setRestRemainingWhenPaused(defRest);
@@ -577,13 +778,18 @@ function WorkoutContent() {
               currentExercise={currentExercise}
               currentSetNumber={currentSetNumber}
               currentExerciseSets={currentExerciseSets}
+              allCompletedSets={completedSets}
               weight={weight}
               reps={reps}
+              rpe={rpe}
               restSeconds={restSeconds}
               isTimerRunning={isTimerRunning}
+              autoStartRest={autoStartRest}
               isSaving={isSaving}
               onSetWeight={(fn) => setWeight(fn)}
               onSetReps={(fn) => setReps(fn)}
+              onSetRpe={setRpe}
+              onToggleAutoStartRest={handleToggleAutoStartRest}
               onToggleTimer={handleToggleTimer}
               onAddRestTime={handleAddRestTime}
               onResetTimer={handleResetTimer}
@@ -593,20 +799,20 @@ function WorkoutContent() {
                 setShowSwapModal(true);
               }}
               onExpandExercise={() => setDetailExercise(currentExercise)}
+              onMoveExercise={moveExercise}
+              onSelectExercise={(idx) => selectExercise(idx)}
               onLogSet={handleLogSet}
+              onEditLoggedSet={handleEditLoggedSet}
+              onDeleteLoggedSet={handleDeleteLoggedSet}
+              onAddSet={handleAddSet}
+              onPrevExercise={() => selectExercise(Math.max(0, currentExIndex - 1))}
               onNextExercise={() => {
-                const next = currentExIndex + 1;
-                const nextEx = exercises[next];
-                const nextRest = nextEx?.rest_seconds || 120;
-                const existingNextCount = completedSets.filter(
-                  (s) => s.exercise_id === nextEx?.exercise_id
-                ).length;
-                setCurrentExIndex(next);
-                setCurrentSetNumber(existingNextCount + 1);
-                setWeight(nextEx?.target_weight_kg || 35.0);
-                setRestEndTime(null);
-                setRestRemainingWhenPaused(nextRest);
-                setRestSeconds(nextRest);
+                const nextIncomplete = findNextIncompleteIndex(currentExIndex, exercises, completedSets);
+                const nextIdx =
+                  nextIncomplete !== null
+                    ? nextIncomplete
+                    : (currentExIndex + 1) % Math.max(1, exercises.length);
+                selectExercise(nextIdx);
               }}
               onFinishSession={handleFinishSession}
             />

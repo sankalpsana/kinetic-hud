@@ -6,9 +6,59 @@ from typing import Any, Dict, List
 from supabase import Client
 
 from config import GEMINI_MODEL, get_gemini_client, has_gemini_key, raise_if_personal_key_error
-from schemas.routine import RoutineGenerateRequest, RoutineGenerateResponse
+from schemas.routine import PrescribedExercise, RoutineGenerateRequest, RoutineGenerateResponse
 from services.plan_translator import translate_planned_exercises
 from services.progression import CYCLE, build_history_context
+
+TIER_RANK = {"S": 0, "A": 1, "B": 2, "C": 3}
+
+
+def _movement_sequence_priority(ex: Dict[str, Any], primary_split: str) -> tuple[int, str]:
+    """Return (priority_rank, slot_rationale_template) per Jeff Nippard joint-prep & fatigue sequencing."""
+    name_l = str(ex.get("canonical_name") or ex.get("name") or "").lower()
+    muscle_l = str(ex.get("primary_muscle") or "").lower()
+    pattern_l = str(ex.get("movement_pattern") or "").lower()
+
+    if primary_split == "LEGS":
+        if any(k in name_l for k in ["leg curl", "nordic"]) or (
+            "hamstring" in muscle_l and "curl" in pattern_l
+        ):
+            return 1, "Joint-prep knee flexion first: pump blood into hamstrings and lubricate knees before heavy quad/hinge loading."
+        if any(k in name_l for k in ["hack squat", "leg press", "pendulum", "belt squat", "rdl", "romanian", "squat", "hip thrust"]) and "split" not in name_l:
+            return 2, "Primary compound slot while systemic CNS and stabilizers are fresh."
+        if any(k in name_l for k in ["leg extension", "bulgarian", "lunge", "split squat", "step"]):
+            return 3, "Secondary hypertrophy slot targeting lengthened quads or unilateral glutes/quads."
+        return 4, "Finisher isolation slot for calves, adductors, or trunk stability without limiting compound output."
+
+    if primary_split == "PUSH":
+        if any(k in name_l for k in ["bench", "chest press", "incline press", "dip"]) and "fly" not in name_l:
+            return 1, "Primary S/A-tier chest press early while pressing stabilizers are fresh."
+        if any(k in name_l for k in ["fly", "pec deck", "overhead", "lateral raise", "shoulder press"]):
+            return 2, "Secondary chest stretch, lengthened triceps overhead, or lateral delt hypertrophy."
+        return 3, "Finisher triceps pushdown or isolation pump without fatiguing early presses."
+
+    # PULL
+    if any(k in name_l for k in ["row", "pulldown", "pull-up", "pull up", "chin"]) and "face pull" not in name_l:
+        return 1, "Primary S/A-tier vertical or horizontal pull early before grip/arm fatigue."
+    if any(k in name_l for k in ["bayesian", "incline dumbbell curl", "preacher", "curl"]) and "hammer" not in name_l:
+        return 2, "Lengthened-stretch elbow flexor work after heavy back compounds."
+    return 3, "Rear-delt, trap, or forearm finisher to complete upper-back density."
+
+
+def _sequence_fallback_candidates(
+    all_split_ex: List[Dict[str, Any]],
+    primary_split: str,
+    split_rotation: str,
+) -> List[tuple[Dict[str, Any], str]]:
+    """Order fallback DB movements using split-aware Jeff Nippard sequencing and rotation priority."""
+    ranked: List[tuple[int, int, int, Dict[str, Any], str]] = []
+    for ex in all_split_ex:
+        prio, why = _movement_sequence_priority(ex, primary_split)
+        rot_penalty = 0 if ex.get("split_rotation") == split_rotation else 1
+        tier_penalty = TIER_RANK.get(str(ex.get("stability_tier") or "A").upper(), 2)
+        ranked.append((prio, rot_penalty, tier_penalty, ex, why))
+    ranked.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [(ex, why) for _, _, _, ex, why in ranked]
 
 DEFAULT_EQUIPMENT_TEMPLATE = [
     {"equipment_tag": "barbell", "category": "free_weights", "display_name": "Barbell & Plates", "is_available": True, "fallback_recommendation": "Dumbbells / Smith Machine"},
@@ -222,6 +272,12 @@ CRITICAL RULE: ONLY prescribe exercises performable with the available equipment
 - Energy Score: {req.energy_score}/5 ({energy_mode})
 - Reported Soreness / Fatigue: "{req.soreness_text or 'None'}" (auto-excluded biomechanical stress flags: {exclusion_tags})
 
+5. JEFF NIPPARD SEQUENCING & JOINT-PREP RULES (MANDATORY ORDER):
+- LEGS (LEGS_A / LEGS_B): Place knee-flexion hamstring isolation (Seated Leg Curl or Lying Leg Curl) FIRST in Slot 1 to warm up/lubricate the knee joint and prime hamstrings without systemic fatigue -> primary quad/hinge compounds next (Hack Squat, 45° Leg Press, Barbell/DB RDL) -> secondary quad/glute movements (Machine Leg Extension, Bulgarian Split Squat, Walking DB Lunges) -> calves, adductors, and abs LAST.
+- PUSH (PUSH_A / PUSH_B): High-stability S/A-tier primary chest presses early -> secondary chest / lengthened-bias overhead triceps + cable lateral raises -> isolation finishers LAST.
+- PULL (PULL_A / PULL_B): Primary vertical/horizontal S-tier pulls (e.g., Chest-Supported T-Bar Row, Neutral-Grip Lat Pulldown) early -> lengthened-stretch bicep curls (Bayesian Cable Curl / Incline DB Curl) -> rear-delt/trap finishers LAST.
+- For EVERY exercise, provide BOTH a specific `biomechanical_cue` for form execution AND a slot placement rationale in `reasoning` (e.g., "Slot 1: Pump blood into the hamstrings and lubricate the knee joint before Hack Squat").
+
 Return strict JSON:
 {{
   "split_name": "{display_split_name}",
@@ -237,7 +293,8 @@ Return strict JSON:
       "target_reps": "8–10 or 10–12",
       "target_weight_kg": 40.0,
       "rest_seconds": 120,
-      "reasoning": "Why this movement fits today's session"
+      "biomechanical_cue": "Movement-specific execution cue (eccentric tempo, joint angle, stretch position)",
+      "reasoning": "Slot X: Placement & hypertrophy rationale for this session"
     }}
   ]
 }}"""
@@ -260,26 +317,40 @@ Return strict JSON:
             raise_if_personal_key_error(exc)
             print(f"Gemini Coach fallback to deterministic DB engine: {exc}")
 
-    # Deterministic fallback if Gemini is unavailable or fails
-    if not ai_plan:
-        def _fetch_db_candidates():
-            return (
+    def _fetch_db_candidates() -> List[Dict[str, Any]]:
+        try:
+            raw = (
                 supabase.table("exercises")
                 .select("*")
                 .eq("primary_split", primary_split)
                 .execute()
                 .data
-                or []
             )
+            return raw if isinstance(raw, list) else []
+        except Exception:
+            return []
 
+    def _to_planned_item(ex: Dict[str, Any], slot_idx: int, slot_why: str) -> Dict[str, Any]:
+        return {
+            "name": ex["canonical_name"],
+            "primary_muscle": ex.get("primary_muscle", ""),
+            "equipment_tag": str(ex.get("equipment_tag") or "").lower(),
+            "sets": default_sets,
+            "target_reps": "8–10" if ex.get("stability_tier") in ["S", "A"] else "10–12",
+            "target_weight_kg": history_ctx["last_weights_by_id"].get(str(ex.get("id") or ""), 0),
+            "rest_seconds": int(ex.get("rest_default_seconds") or 120),
+            "biomechanical_cue": ex.get("biomechanical_cue") or "",
+            "reasoning": f"Slot {slot_idx}: {slot_why}",
+        }
+
+    # Deterministic fallback if Gemini is unavailable or fails
+    if not ai_plan:
         all_split_ex = await asyncio.to_thread(_fetch_db_candidates)
-        preferred = [e for e in all_split_ex if e.get("split_rotation") == split_rotation]
-        secondary = [e for e in all_split_ex if e.get("split_rotation") != split_rotation]
-        ordered = preferred + secondary
+        sequenced = _sequence_fallback_candidates(all_split_ex, primary_split, split_rotation)
 
         planned_fallback = []
         seen_names: set[str] = set()
-        for ex in ordered:
+        for ex, why in sequenced:
             eq_tag = str(ex.get("equipment_tag") or "").lower()
             stress = [str(s).lower() for s in (ex.get("joint_stress_flags") or [])]
             if any(f in exclusion_tags for f in stress):
@@ -290,17 +361,7 @@ Return strict JSON:
             if cname in seen_names:
                 continue
             seen_names.add(cname)
-            planned_fallback.append(
-                {
-                    "name": ex["canonical_name"],
-                    "primary_muscle": ex.get("primary_muscle", ""),
-                    "equipment_tag": eq_tag,
-                    "sets": default_sets,
-                    "target_reps": "8–10" if ex.get("stability_tier") in ["S", "A"] else "10–12",
-                    "target_weight_kg": history_ctx["last_weights_by_id"].get(str(ex["id"]), 0),
-                    "rest_seconds": int(ex.get("rest_default_seconds") or 120),
-                }
-            )
+            planned_fallback.append(_to_planned_item(ex, len(planned_fallback) + 1, why))
             if len(planned_fallback) >= max_exercises:
                 break
 
@@ -312,7 +373,7 @@ Return strict JSON:
         if soreness_notes:
             rationale_parts.append(f"with {', '.join(soreness_notes).lower()}")
         if profile.get("extra_notes"):
-            rationale_parts.append(f"respecting profile notes")
+            rationale_parts.append("respecting profile notes")
 
         ai_plan = {
             "split_name": display_split_name,
@@ -331,6 +392,66 @@ Return strict JSON:
         split_hint=primary_split,
         rotation_hint=split_rotation,
     )
+
+    # Deterministic post-translation guardrails: enforce split, equipment, joint-stress exclusions, and count backfill
+    allowed_eq = available_tags | {"bodyweight"}
+    guarded: List[PrescribedExercise] = []
+    seen_ids: set[str] = set()
+    seen_names_post: set[str] = set()
+
+    for ex in prescribed:
+        if str(ex.primary_split or primary_split).upper() != primary_split:
+            continue
+        eq_l = str(ex.equipment_tag or "").lower()
+        if eq_l and eq_l not in allowed_eq:
+            continue
+        if any(str(f).lower() in exclusion_tags for f in (ex.joint_stress_flags or [])):
+            continue
+        name_key = ex.name.strip().lower()
+        if (ex.exercise_id and ex.exercise_id in seen_ids) or name_key in seen_names_post:
+            continue
+        if ex.exercise_id:
+            seen_ids.add(ex.exercise_id)
+        seen_names_post.add(name_key)
+        guarded.append(ex)
+
+    if len(guarded) < max_exercises:
+        db_pool = await asyncio.to_thread(_fetch_db_candidates)
+        sequenced_pool = _sequence_fallback_candidates(db_pool, primary_split, split_rotation)
+        extra_planned: List[Dict[str, Any]] = []
+        for ex, why in sequenced_pool:
+            if len(guarded) + len(extra_planned) >= max_exercises:
+                break
+            eid = str(ex.get("id") or "")
+            cname_key = str(ex.get("canonical_name") or "").strip().lower()
+            eq_tag = str(ex.get("equipment_tag") or "").lower()
+            stress = [str(s).lower() for s in (ex.get("joint_stress_flags") or [])]
+            if (eid and eid in seen_ids) or not cname_key or cname_key in seen_names_post:
+                continue
+            if any(f in exclusion_tags for f in stress):
+                continue
+            if eq_tag and eq_tag not in allowed_eq:
+                continue
+            if eid:
+                seen_ids.add(eid)
+            seen_names_post.add(cname_key)
+            extra_planned.append(_to_planned_item(ex, len(guarded) + len(extra_planned) + 1, why))
+
+        if extra_planned:
+            backfilled = await translate_planned_exercises(
+                supabase=supabase,
+                planned_items=extra_planned,
+                available_equipment_tags=available_tags,
+                last_weights_by_id=history_ctx["last_weights_by_id"],
+                split_hint=primary_split,
+                rotation_hint=split_rotation,
+            )
+            for b_ex in backfilled:
+                if len(guarded) >= max_exercises:
+                    break
+                guarded.append(b_ex)
+
+    prescribed = guarded[:max_exercises]
 
     return RoutineGenerateResponse(
         split_type=target_split_type,
