@@ -1018,6 +1018,299 @@ class BackendSmokeTests(unittest.TestCase):
             self.assertIsNot(c1, c3)
             self.assertEqual(mock_ctor.call_count, 2)
 
+    def test_user_exercise_weights_recompute_on_log_edit_delete(self):
+        from unittest.mock import patch
+        from services.progression import recompute_user_exercise_weights
+
+        ex_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        upserts = []
+        deletes = []
+
+        # Case 1: 2 sets logged at 80 kg x 10 reps (RPE 8.0) -> Progression Approved (+2.5 kg)
+        class FakeSbWithSets:
+            def __init__(self, rows):
+                self.rows = rows
+
+            def table(self, name):
+                tbl = MagicMock()
+                if name == "exercises":
+                    tbl.select.return_value.in_.return_value.execute.return_value.data = [
+                        {
+                            "id": ex_id,
+                            "canonical_name": "45° Incline Leg Press",
+                            "equipment_tag": "leg_press",
+                            "stability_tier": "S",
+                        }
+                    ]
+                elif name == "set_logs":
+                    (
+                        tbl.select.return_value.eq.return_value.eq.return_value
+                        .order.return_value.limit.return_value.execute.return_value.data
+                    ) = self.rows
+                elif name == "user_exercise_weights":
+                    def capture_upsert(payload, on_conflict=None):
+                        upserts.append(payload)
+                        exec_mock = MagicMock()
+                        exec_mock.execute.return_value.data = [payload]
+                        return exec_mock
+
+                    def capture_delete():
+                        del_chain = MagicMock()
+                        def eq1(col, val):
+                            del_chain2 = MagicMock()
+                            def eq2(col2, val2):
+                                exec_mock = MagicMock()
+                                def run_del():
+                                    deletes.append((val, val2))
+                                    return MagicMock(data=[])
+                                exec_mock.execute.side_effect = run_del
+                                return exec_mock
+                            del_chain2.eq.side_effect = eq2
+                            return del_chain2
+                        del_chain.eq.side_effect = eq1
+                        return del_chain
+
+                    tbl.upsert.side_effect = capture_upsert
+                    tbl.delete.side_effect = capture_delete
+                return tbl
+
+        # Log sets at 80kg -> recommended 82.5kg
+        sb_log = FakeSbWithSets([
+            {
+                "weight_kg": 80.0,
+                "reps": 10,
+                "rpe": 8.0,
+                "set_number": 1,
+                "session_id": "s1",
+                "created_at": "2026-12-14T10:00:00+00:00",
+                "workout_sessions": {"id": "s1", "user_id": "u1", "created_at": "2026-12-14T10:00:00+00:00"},
+            }
+        ])
+        recompute_user_exercise_weights(sb_log, "u1", [ex_id])
+        self.assertEqual(len(upserts), 1)
+        self.assertEqual(upserts[0]["last_weight_kg"], 80.0)
+        self.assertEqual(upserts[0]["best_weight_kg"], 80.0)
+        self.assertEqual(upserts[0]["recommended_weight_kg"], 82.5)
+
+        # Edit set via PUT /api/sets/{set_id} triggers recompute
+        mock_edit_sb = FakeSbWithSets([
+            {
+                "weight_kg": 90.0,
+                "reps": 6,
+                "rpe": 9.0,
+                "set_number": 1,
+                "session_id": "s1",
+                "created_at": "2026-12-14T10:00:00+00:00",
+                "workout_sessions": {"id": "s1", "user_id": "u1", "created_at": "2026-12-14T10:00:00+00:00"},
+            }
+        ])
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="u1", email="u1@example.com", role="athlete"
+        )
+        client = TestClient(web_app)
+        with patch("routers.sessions.get_supabase", return_value=mock_edit_sb), patch(
+            "routers.sessions._assert_set_owner",
+            return_value={"id": "set1", "session_id": "s1", "exercise_id": ex_id},
+        ), patch(
+            "routers.sessions.recompute_user_exercise_weights",
+            side_effect=lambda sb, uid, eids: recompute_user_exercise_weights(mock_edit_sb, uid, eids),
+        ):
+            # Override set_logs update return inside a wrapper
+            orig_table = mock_edit_sb.table
+            def table_with_update(name):
+                t = orig_table(name)
+                if name == "set_logs":
+                    t.update.return_value.eq.return_value.execute.return_value.data = [
+                        {"id": "set1", "exercise_id": ex_id, "weight_kg": 90.0, "reps": 6, "rpe": 9.0}
+                    ]
+                return t
+            mock_edit_sb.table = table_with_update
+            r_put = client.put("/api/sets/set1", json={"weight_kg": 90.0, "reps": 6, "rpe": 9.0})
+        self.assertEqual(r_put.status_code, 200)
+        self.assertEqual(upserts[-1]["last_weight_kg"], 90.0)
+        self.assertEqual(upserts[-1]["recommended_weight_kg"], 90.0)
+
+        # Delete session with no remaining sets removes weight row
+        sb_empty = FakeSbWithSets([])
+        recompute_user_exercise_weights(sb_empty, "u1", [ex_id])
+        self.assertEqual(deletes, [("u1", ex_id)])
+
+    def test_tracked_weights_carryover_beyond_seven_sessions(self):
+        from services.progression import build_history_context
+
+        old_ex_id = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        recent_ex_id = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "workout_sessions":
+                # 7 recent sessions none of which contain old_ex_id
+                sessions_payload = [
+                    {
+                        "id": f"sess-{i}",
+                        "split_name": "Push A",
+                        "split_type": "PUSH_A",
+                        "duration_minutes": 45,
+                        "energy_score": 4,
+                        "total_volume_kg": 2000,
+                        "soreness_flags": [],
+                        "session_notes": "",
+                        "swaps": [],
+                        "created_at": "2026-12-10T10:00:00+00:00",
+                        "set_logs": (
+                            [
+                                {
+                                    "id": "st-rec-1",
+                                    "exercise_id": recent_ex_id,
+                                    "set_number": 1,
+                                    "weight_kg": 40.0,
+                                    "reps": 10,
+                                    "rpe": 8.0,
+                                    "created_at": "2026-12-10T10:00:00+00:00",
+                                    "exercises": {
+                                        "id": recent_ex_id,
+                                        "canonical_name": "Cable Lateral Raise",
+                                        "primary_muscle": "Side Delts",
+                                        "stability_tier": "S",
+                                        "equipment_tag": "cable",
+                                    },
+                                }
+                            ]
+                            if i == 0
+                            else []
+                        ),
+                    }
+                    for i in range(7)
+                ]
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = sessions_payload
+            elif name == "user_exercise_weights":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = [
+                    {
+                        "exercise_id": old_ex_id,
+                        "recommended_weight_kg": 115.0,
+                        "last_weight_kg": 110.0,
+                    }
+                ]
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+        ctx = build_history_context(mock_sb, "u1", limit=7)
+        self.assertEqual(ctx["last_weights_by_id"][old_ex_id], 115.0)
+        self.assertEqual(ctx["last_weights_by_id"][recent_ex_id], 40.0)
+
+    def test_coach_memory_ttl_merge_prompt_injection_and_rebuild(self):
+        import asyncio
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+        from schemas.routine import RoutineGenerateRequest
+        from services.coach_ai import generate_personalized_routine
+        from services.coach_memory import (
+            merge_session_into_memory_dict,
+            prune_coach_memory,
+            rebuild_coach_memory_from_sessions,
+        )
+
+        now_dt = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+        expired_iso = (now_dt - timedelta(days=1)).isoformat()
+        fresh_iso = (now_dt + timedelta(days=10)).isoformat()
+
+        pruned = prune_coach_memory(
+            {
+                "active_soreness_triggers": [
+                    {"tag": "old knee", "note": "old knee", "reported_at": "2026-11-01T10:00:00+00:00", "expires_at": expired_iso},
+                    {"tag": "right shoulder", "note": "right shoulder tight", "reported_at": now_dt.isoformat(), "expires_at": fresh_iso},
+                ],
+                "preferred_swaps": [{"avoided": "Barbell Squat", "preferred": "Hack Squat", "count": 2, "last_swapped_at": now_dt.isoformat()}],
+                "recent_notes": [{"note": "Felt strong", "split_type": "LEGS_A", "logged_at": now_dt.isoformat()}],
+            },
+            now=now_dt,
+        )
+        self.assertEqual(len(pruned["active_soreness_triggers"]), 1)
+        self.assertEqual(pruned["active_soreness_triggers"][0]["tag"], "right shoulder")
+
+        merged = merge_session_into_memory_dict(
+            existing_memory=pruned,
+            soreness_flags=["lower back tight"],
+            swaps=[{"from_name": "Barbell Squat", "to_name": "Hack Squat"}],
+            session_notes="Hack squat depth felt smooth",
+            split_type="LEGS_A",
+            now=now_dt,
+        )
+        self.assertEqual(merged["preferred_swaps"][0]["count"], 3)
+        self.assertEqual(merged["recent_notes"][0]["note"], "Hack squat depth felt smooth")
+
+        # Prompt injection into coach_ai
+        captured_prompts = []
+
+        class DummyResp:
+            text = '{"split_name":"Legs Day A","focus_subtitle":"Quads","coach_rationale":"Ok","adjustment_summary":"Ok","exercises":[{"name":"Hack Squat","primary_muscle":"Quadriceps","equipment_tag":"hack_squat","sets":3,"target_reps":"8-10","target_weight_kg":100,"rest_seconds":120}]}'
+
+        class DummyModels:
+            def generate_content(self, model, contents, config):
+                captured_prompts.append(contents)
+                return DummyResp()
+
+        class DummyGemini:
+            models = DummyModels()
+
+        def fake_table_prompt(name: str):
+            tbl = MagicMock()
+            if name == "user_profiles":
+                tbl.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = {
+                    "user_id": "u1",
+                    "coach_memory": merged,
+                }
+            elif name == "user_equipment":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = [
+                    {"equipment_tag": "hack_squat", "display_name": "Hack Squat", "is_available": True}
+                ]
+            elif name == "workout_sessions":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "body_scans":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "user_exercise_weights":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = []
+            elif name == "exercises":
+                tbl.select.return_value.execute.return_value.data = [
+                    {"id": "11111111-1111-1111-1111-111111111111", "canonical_name": "Hack Squat", "primary_muscle": "Quadriceps", "equipment_tag": "hack_squat"}
+                ]
+            elif name == "exercise_aliases":
+                tbl.select.return_value.execute.return_value.data = []
+            return tbl
+
+        mock_sb_prompt = MagicMock()
+        mock_sb_prompt.table.side_effect = fake_table_prompt
+        req = RoutineGenerateRequest(time_minutes=45, energy_score=4, split_type="LEGS_A")
+        with patch("services.coach_ai.has_gemini_key", return_value=True), patch(
+            "services.coach_ai.get_gemini_client", return_value=DummyGemini()
+        ):
+            asyncio.run(generate_personalized_routine(mock_sb_prompt, "u1", req))
+        self.assertEqual(len(captured_prompts), 1)
+        self.assertIn("Hack squat depth felt smooth", captured_prompts[0])
+        self.assertIn("lower back tight", captured_prompts[0])
+
+        # Rebuild from remaining sessions clears stale triggers when session list is empty
+        updated_profiles = []
+        def fake_table_rebuild(name: str):
+            tbl = MagicMock()
+            if name == "workout_sessions":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "user_profiles":
+                def cap_upd(payload):
+                    updated_profiles.append(payload)
+                    return MagicMock()
+                tbl.update.side_effect = cap_upd
+            return tbl
+
+        mock_sb_rebuild = MagicMock()
+        mock_sb_rebuild.table.side_effect = fake_table_rebuild
+        rebuilt = rebuild_coach_memory_from_sessions(mock_sb_rebuild, "u1")
+        self.assertEqual(rebuilt["active_soreness_triggers"], [])
+        self.assertEqual(rebuilt["preferred_swaps"], [])
+        self.assertEqual(rebuilt["recent_notes"], [])
+        self.assertEqual(len(updated_profiles), 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

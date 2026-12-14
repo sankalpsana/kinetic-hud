@@ -85,6 +85,12 @@ class SetLogItem(BaseModel):
     rpe: float = 8.0
 
 
+class SessionSwapItem(BaseModel):
+    from_name: str
+    to_name: str
+    swapped_at: Optional[str] = None
+
+
 class RoutineLogRequest(BaseModel):
     split_type: Optional[str] = "PULL_A"
     split_name: str = "Pull Day A"
@@ -93,6 +99,8 @@ class RoutineLogRequest(BaseModel):
     soreness_flags: List[str] = Field(default_factory=list)
     coach_rationale: Optional[str] = None
     raw_plan_text: Optional[str] = None
+    session_notes: Optional[str] = ""
+    swaps: List[SessionSwapItem] = Field(default_factory=list)
     sets: List[SetLogItem]
 
 

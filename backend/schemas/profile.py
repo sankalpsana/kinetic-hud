@@ -38,6 +38,7 @@ class UserProfileResponse(BaseModel):
     # Hybrid BYOK status (never exposes actual key)
     has_gemini_key: bool = False
     gemini_key_last4: Optional[str] = None
+    coach_memory: Dict[str, Any] = Field(default_factory=dict)
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
 

@@ -7,7 +7,6 @@ interface EquipmentCategorySectionProps {
   title: string;
   icon: string;
   subtitle?: string;
-  badgeText?: string;
   actionStyle?: 'toggle' | 'add';
   headerActions?: ReactNode;
   items: UserEquipment[];
@@ -19,7 +18,6 @@ export default function EquipmentCategorySection({
   title,
   icon,
   subtitle,
-  badgeText,
   actionStyle = 'toggle',
   headerActions,
   items,
@@ -29,26 +27,21 @@ export default function EquipmentCategorySection({
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center justify-between px-1 gap-2">
-        <div className="flex flex-col min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[#4edea3] text-[18px]">{icon}</span>
-            <h2 className="font-headline text-[16px] text-[#dfe2ef] font-semibold tracking-tight truncate">
+        <div className="flex flex-col min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="material-symbols-outlined text-[#4edea3] text-[18px] shrink-0">{icon}</span>
+            <h2 className="font-headline text-[16px] text-[#dfe2ef] font-semibold tracking-tight leading-snug">
               {title}
             </h2>
-            {badgeText && (
-              <span className="font-metric text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-[#93c5fd]/15 text-[#93c5fd] border border-[#93c5fd]/30 whitespace-nowrap">
-                {badgeText}
-              </span>
-            )}
           </div>
           {subtitle && (
-            <span className="font-body text-[11px] text-[#86948a]">{subtitle}</span>
+            <span className="font-body text-[11px] text-[#86948a] mt-0.5">{subtitle}</span>
           )}
         </div>
         {headerActions ? (
           <div className="flex items-center gap-1.5 shrink-0">{headerActions}</div>
         ) : (
-          <span className="font-metric text-[10px] text-[#86948a] uppercase font-semibold shrink-0">
+          <span className="font-metric text-[10px] text-[#86948a] uppercase font-semibold shrink-0 whitespace-nowrap">
             {items.length} ITEMS
           </span>
         )}
@@ -79,38 +72,25 @@ export default function EquipmentCategorySection({
                   <img
                     src={item.image_url}
                     alt={item.display_name}
-                    className="w-12 h-12 rounded-lg object-cover bg-[#0a0d14] border border-[#2b3548] shrink-0"
+                    className="w-11 h-11 rounded-lg object-cover bg-[#0a0d14] border border-[#2b3548] shrink-0"
                     onError={(e) => {
                       e.currentTarget.style.display = 'none';
                     }}
                   />
                 ) : (
-                  <div className="w-12 h-12 rounded-lg bg-[#252a36] flex items-center justify-center shrink-0">
+                  <div className="w-11 h-11 rounded-lg bg-[#252a36] flex items-center justify-center shrink-0">
                     <span className="material-symbols-outlined text-[#86948a] text-[20px]">{icon}</span>
                   </div>
                 )}
-                <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className={`font-body text-[14px] font-semibold leading-snug truncate ${
-                        item.is_available ? 'text-[#dfe2ef]' : 'text-[#bbcabf]'
-                      }`}
-                    >
-                      {item.display_name}
-                    </span>
-                    <span
-                      className={`font-metric text-[9px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                        isCommunityItem
-                          ? 'bg-[#93c5fd]/10 text-[#93c5fd] border border-[#93c5fd]/25'
-                          : item.is_available
-                          ? 'bg-[#4edea3]/10 text-[#4edea3] border border-[#4edea3]/25'
-                          : 'bg-[#262a34] text-[#86948a] border border-[#353943]'
-                      }`}
-                    >
-                      {isCommunityItem ? item.category.replace('_', ' ') : item.is_available ? 'In My Gym' : 'Off'}
-                    </span>
-                  </div>
-                  <span className="font-body text-[11px] text-[#86948a] truncate">
+                <div className="flex flex-col min-w-0 flex-1">
+                  <span
+                    className={`font-body text-[14px] font-semibold leading-snug line-clamp-2 break-words ${
+                      item.is_available ? 'text-[#dfe2ef]' : 'text-[#bbcabf]'
+                    }`}
+                  >
+                    {item.display_name}
+                  </span>
+                  <span className="font-body text-[11px] text-[#86948a] truncate mt-0.5">
                     {item.resistance_curve || item.common_gym_brands || 'Tap to view details'}
                   </span>
                   {!isCommunityItem && !item.is_available && item.fallback_recommendation && (
@@ -122,7 +102,7 @@ export default function EquipmentCategorySection({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {isCommunityItem ? (
                   <button
                     type="button"

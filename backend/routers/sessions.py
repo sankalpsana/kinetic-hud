@@ -1,14 +1,19 @@
 """Training Logbook & Session History CRUD endpoints strictly scoped to authenticated user_id."""
 
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, List
 from fastapi import APIRouter, Depends, HTTPException
 
 from auth import AuthenticatedUser, get_current_user
 from config import get_supabase
 from schemas.routine import RoutineLogResponse
 from schemas.sessions import SessionUpdateRequest, SetCreateRequest, SetUpdateRequest
-from services.progression import audit_session_sets, compute_split_volume_delta
+from services.coach_memory import rebuild_coach_memory_from_sessions
+from services.progression import (
+    audit_session_sets,
+    compute_split_volume_delta,
+    recompute_user_exercise_weights,
+)
 
 router = APIRouter(tags=["sessions"])
 
@@ -30,7 +35,7 @@ def _assert_session_owner(supabase, session_id: str, user_id: str) -> Dict[str, 
 def _assert_set_owner(supabase, set_id: str, user_id: str) -> Dict[str, Any]:
     res = (
         supabase.table("set_logs")
-        .select("id, session_id, workout_sessions!inner(user_id)")
+        .select("id, session_id, exercise_id, workout_sessions!inner(user_id)")
         .eq("id", set_id)
         .eq("workout_sessions.user_id", user_id)
         .maybe_single()
@@ -119,10 +124,22 @@ def delete_session(
     session_id: str,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    """Delete a workout session (FK ON DELETE CASCADE wipes linked set_logs)."""
+    """Delete a workout session (FK ON DELETE CASCADE wipes linked set_logs) & resync weights/memory."""
     supabase = get_supabase()
     _assert_session_owner(supabase, session_id, user.user_id)
+
+    affected_eids: List[str] = []
+    try:
+        sl_res = supabase.table("set_logs").select("exercise_id").eq("session_id", session_id).execute()
+        if isinstance(sl_res.data, list):
+            affected_eids = [str(r["exercise_id"]) for r in sl_res.data if r.get("exercise_id")]
+    except Exception:
+        affected_eids = []
+
     supabase.table("workout_sessions").delete().eq("id", session_id).eq("user_id", user.user_id).execute()
+    if affected_eids:
+        recompute_user_exercise_weights(supabase, user.user_id, affected_eids)
+    rebuild_coach_memory_from_sessions(supabase, user.user_id)
     return {"success": True, "deleted_session_id": session_id}
 
 
@@ -157,6 +174,8 @@ def update_session(
         .eq("user_id", user.user_id)
         .execute()
     )
+    if req.soreness_flags is not None:
+        rebuild_coach_memory_from_sessions(supabase, user.user_id)
     return {"success": True, "session": res.data[0] if res.data else None}
 
 
@@ -185,6 +204,9 @@ def update_set(
 
     updates["updated_at"] = datetime.now(timezone.utc).isoformat()
     res = supabase.table("set_logs").update(updates).eq("id", set_id).execute()
+    if set_row := res.data[0] if res.data else None:
+        if set_row.get("exercise_id"):
+            recompute_user_exercise_weights(supabase, user.user_id, [str(set_row["exercise_id"])])
     return {"success": True, "set": res.data[0] if res.data else None}
 
 
@@ -195,8 +217,10 @@ def delete_set(
 ):
     """Remove a single set from a session owned by the current user."""
     supabase = get_supabase()
-    _assert_set_owner(supabase, set_id, user.user_id)
+    existing = _assert_set_owner(supabase, set_id, user.user_id)
     supabase.table("set_logs").delete().eq("id", set_id).execute()
+    if existing.get("exercise_id"):
+        recompute_user_exercise_weights(supabase, user.user_id, [str(existing["exercise_id"])])
     return {"success": True, "deleted_set_id": set_id}
 
 
@@ -218,6 +242,8 @@ def add_set_to_session(
         "rpe": req.rpe or 8.0,
     }
     res = supabase.table("set_logs").insert(record).execute()
+    if req.exercise_id:
+        recompute_user_exercise_weights(supabase, user.user_id, [req.exercise_id])
     return {"success": True, "set": res.data[0] if res.data else record}
 
 
@@ -231,6 +257,7 @@ def delete_session_exercise(
     supabase = get_supabase()
     _assert_session_owner(supabase, session_id, user.user_id)
     supabase.table("set_logs").delete().eq("session_id", session_id).eq("exercise_id", exercise_id).execute()
+    recompute_user_exercise_weights(supabase, user.user_id, [exercise_id])
     return {"success": True, "session_id": session_id, "deleted_exercise_id": exercise_id}
 
 
@@ -283,6 +310,12 @@ def recalculate_session(
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
     ).eq("id", session_id).eq("user_id", user.user_id).execute()
+
+    recompute_user_exercise_weights(
+        supabase,
+        user.user_id,
+        [str(s["exercise_id"]) for s in sets if s.get("exercise_id")],
+    )
 
     return RoutineLogResponse(
         session_id=str(session_id),

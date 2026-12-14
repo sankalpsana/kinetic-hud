@@ -44,8 +44,42 @@ export interface UserProfile {
   latest_scan_at?: string | null;
   has_gemini_key?: boolean;
   gemini_key_last4?: string | null;
+  coach_memory?: CoachMemory | null;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface CoachMemorySorenessTrigger {
+  tag: string;
+  note: string;
+  reported_at: string;
+  expires_at: string;
+}
+
+export interface CoachMemorySwapPref {
+  avoided: string;
+  preferred: string;
+  count: number;
+  last_swapped_at: string;
+}
+
+export interface CoachMemoryRecentNote {
+  note: string;
+  split_type: string;
+  logged_at: string;
+}
+
+export interface CoachMemory {
+  active_soreness_triggers: CoachMemorySorenessTrigger[];
+  preferred_swaps: CoachMemorySwapPref[];
+  recent_notes: CoachMemoryRecentNote[];
+  coach_summary?: string;
+}
+
+export interface SessionSwapItem {
+  from_name: string;
+  to_name: string;
+  swapped_at?: string;
 }
 
 export interface BodyScan {

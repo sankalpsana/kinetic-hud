@@ -9,6 +9,7 @@ from supabase import Client
 from config import GEMINI_FAST_MODEL, build_json_config, get_gemini_client, has_gemini_key, raise_if_personal_key_error
 from schemas.routine import PrescribedExercise, RoutineGenerateResponse
 from services.equipment_service import ensure_catalog_entry, normalize_equipment_tag
+from services.progression import fetch_user_exercise_weights_map
 from services.visual_matcher import find_top_candidate_gifs, score_gifs_with_gemini_vision
 
 VALID_SPLITS = {"PUSH", "PULL", "LEGS"}
@@ -447,6 +448,7 @@ async def translate_planned_exercises(
     rotation_hint: str = "A",
     all_exercises: Optional[List[Dict[str, Any]]] = None,
     alias_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    prefer_tracked_weights: bool = False,
 ) -> List[PrescribedExercise]:
     """Resolve all planned exercises concurrently through Match-or-Create and attach visual assets."""
     if all_exercises is None or alias_map is None:
@@ -469,9 +471,12 @@ async def translate_planned_exercises(
         )
 
         eid = str(ex_row.get("id") or "")
+        tracked_weight = weights_lookup.get(eid)
         suggested_weight = item.get("target_weight_kg")
-        if suggested_weight is None or float(suggested_weight or 0) <= 0:
-            suggested_weight = weights_lookup.get(eid)
+        if prefer_tracked_weights and tracked_weight is not None and float(tracked_weight or 0) > 0:
+            suggested_weight = tracked_weight
+        elif suggested_weight is None or float(suggested_weight or 0) <= 0:
+            suggested_weight = tracked_weight
         if suggested_weight is None or float(suggested_weight or 0) <= 0:
             cname_l = str(ex_row.get("canonical_name") or raw_name).lower()
             if "squat" in cname_l or "leg press" in cname_l or "rdl" in cname_l or "deadlift" in cname_l:
@@ -679,23 +684,26 @@ Return strict JSON:
     primary_split = _safe_choice(parts[0], VALID_SPLITS, "PULL")
     rotation = _safe_choice(parts[1] if len(parts) > 1 else "A", VALID_ROTATIONS, "A")
 
-    # Fetch user's last logged weights so matched exercises prefill accurately
+    # Fetch user's tracked weights & recent logged weights so matched exercises prefill accurately
     def _fetch_last_weights() -> Dict[str, float]:
-        res = (
-            supabase.table("workout_sessions")
-            .select("set_logs(exercise_id, weight_kg)")
-            .eq("user_id", user_id)
-            .order("created_at", desc=True)
-            .limit(7)
-            .execute()
-        )
-        wmap: Dict[str, float] = {}
-        for sess in res.data or []:
-            for st in sess.get("set_logs") or []:
-                eid = str(st.get("exercise_id") or "")
-                w = float(st.get("weight_kg") or 0)
-                if eid and eid not in wmap and w > 0:
-                    wmap[eid] = w
+        wmap = fetch_user_exercise_weights_map(supabase, user_id)
+        try:
+            res = (
+                supabase.table("workout_sessions")
+                .select("set_logs(exercise_id, weight_kg)")
+                .eq("user_id", user_id)
+                .order("created_at", desc=True)
+                .limit(7)
+                .execute()
+            )
+            for sess in res.data or []:
+                for st in sess.get("set_logs") or []:
+                    eid = str(st.get("exercise_id") or "")
+                    w = float(st.get("weight_kg") or 0)
+                    if eid and eid not in wmap and w > 0:
+                        wmap[eid] = w
+        except Exception:
+            pass
         return wmap
 
     weights_by_id = await asyncio.to_thread(_fetch_last_weights)

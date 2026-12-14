@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import HUDHeader from '@/components/layout/HUDHeader';
 import GeminiKeyVaultCard from '@/components/profile/GeminiKeyVaultCard';
+import CoachMemoryCard from '@/components/profile/CoachMemoryCard';
 import BodyCompProgressChart from '@/components/profile/BodyCompProgressChart';
 import BodyCompCheckInSection from '@/components/profile/BodyCompCheckInSection';
 import { api } from '@/lib/api';
@@ -40,6 +41,7 @@ export default function ProfilePage() {
   const [scans, setScans] = useState<BodyScan[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [isClearingMemory, setIsClearingMemory] = useState(false);
   const [showSegmental, setShowSegmental] = useState(false);
   const [showProgressGraph, setShowProgressGraph] = useState(false);
   const [isEditingCoaching, setIsEditingCoaching] = useState(false);
@@ -680,7 +682,30 @@ export default function ProfilePage() {
               )}
             </section>
 
-            {/* 5. Personal Gemini API Key Vault (Compact Collapsible above Sign Out) */}
+            {/* 5. Coach Memory (Soreness Alerts, Preferred Swaps & Session Notes) */}
+            <CoachMemoryCard
+              memory={profile.coach_memory}
+              isUpdating={isClearingMemory}
+              onClear={async (kind, key = '') => {
+                setIsClearingMemory(true);
+                setErrorMsg(null);
+                try {
+                  const res = await api.clearCoachMemory(kind, key);
+                  setProfile((prev) =>
+                    prev ? { ...prev, coach_memory: res.coach_memory } : prev
+                  );
+                  showToast(kind === 'all' ? 'Coach memory cleared.' : 'Removed from coach memory.');
+                } catch (err) {
+                  setErrorMsg(
+                    err instanceof Error ? err.message : 'Failed to update coach memory.'
+                  );
+                } finally {
+                  setIsClearingMemory(false);
+                }
+              }}
+            />
+
+            {/* 6. Personal Gemini API Key Vault (Compact Collapsible above Sign Out) */}
             <GeminiKeyVaultCard
               hasKey={Boolean(profile.has_gemini_key)}
               last4={profile.gemini_key_last4}
@@ -691,7 +716,7 @@ export default function ProfilePage() {
               }
             />
 
-            {/* 6. Sign Out (Bottom of Screen) */}
+            {/* 7. Sign Out (Bottom of Screen) */}
             <section className="pt-1 pb-1">
               <button
                 type="button"
