@@ -19,6 +19,8 @@ interface ActiveSetHUDProps {
   isTimerRunning: boolean;
   autoStartRest: boolean;
   isSaving: boolean;
+  sessionNotes: string;
+  onChangeSessionNotes: (val: string) => void;
   onSetWeight: (updater: (prev: number) => number) => void;
   onSetReps: (updater: (prev: number) => number) => void;
   onSetRpe: (val: number) => void;
@@ -86,6 +88,8 @@ export default function ActiveSetHUD({
   isTimerRunning,
   autoStartRest,
   isSaving,
+  sessionNotes,
+  onChangeSessionNotes,
   onSetWeight,
   onSetReps,
   onSetRpe,
@@ -547,6 +551,25 @@ export default function ActiveSetHUD({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Optional Session Note */}
+      <div className="bg-[#181b25] border border-[#2b3548] rounded-xl px-3.5 py-2.5">
+        <label
+          htmlFor="session-note-input"
+          className="block font-metric text-[10px] font-semibold uppercase tracking-wider text-[#86948a] mb-1.5"
+        >
+          Session Note (optional)
+        </label>
+        <input
+          id="session-note-input"
+          type="text"
+          value={sessionNotes}
+          onChange={(e) => onChangeSessionNotes(e.target.value)}
+          maxLength={240}
+          placeholder="e.g. Cable curl felt great, knee tight on squats"
+          className="w-full bg-[#111520] border border-[#2b3548] focus:border-[#4edea3] rounded-lg px-3 py-2 text-xs text-[#dfe2ef] placeholder-[#68746d] outline-none transition-colors"
+        />
       </div>
 
       {/* Bottom Actions */}

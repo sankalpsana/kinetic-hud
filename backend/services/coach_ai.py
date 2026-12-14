@@ -7,6 +7,7 @@ from supabase import Client
 
 from config import GEMINI_MODEL, build_json_config, get_gemini_client, has_gemini_key, raise_if_personal_key_error
 from schemas.routine import PrescribedExercise, RoutineGenerateRequest, RoutineGenerateResponse
+from services.coach_memory import prune_coach_memory
 from services.equipment_service import get_user_enabled_equipment
 from services.plan_translator import translate_planned_exercises
 from services.progression import CYCLE, build_history_context
@@ -211,6 +212,7 @@ async def generate_personalized_routine(
 
     max_exercises, default_sets = _volume_targets(req.time_minutes, req.energy_score)
     exclusion_tags, soreness_notes = _deterministic_soreness_tags(req)
+    pruned_memory = prune_coach_memory(profile.get("coach_memory"))
 
     # Energy Mode descriptor
     if req.energy_score <= 2:
@@ -260,6 +262,7 @@ async def generate_personalized_routine(
             "experience_level": profile.get("experience_level") or "intermediate",
             "weekly_days": profile.get("weekly_days") or 4,
             "extra_notes": profile.get("extra_notes") or "",
+            "coach_memory": pruned_memory,
         }
         canonical_catalog_packet = [
             {
@@ -278,15 +281,17 @@ async def generate_personalized_routine(
         history_packet = {
             "recent_sessions": history_ctx["recent_sessions"][:5],
             "progression_hints": history_ctx["progression_hints"],
+            "last_weights_by_id": history_ctx["last_weights_by_id"],
             "muscle_recovery": history_ctx["muscle_recovery"],
         }
 
         coach_prompt = f"""You are an elite evidence-based hypertrophy coach (Jeff Nippard methodology: lengthened stretch bias, high stability S/A-tier movements, zero junk volume).
 Design today's personalized workout using this athlete's telemetry packet:
 
-1. ATHLETE BIOMETRICS, BODY COMPOSITION & EXTRA NOTES:
+1. ATHLETE BIOMETRICS, BODY COMPOSITION & COACH MEMORY:
 {_compact_json(biometrics_packet)}
 BODY COMPOSITION RULE: Consider SMM, fat mass, BMR, ECW ratio, target weight, trend history, and segmental distribution holistically for overall training density, muscle preservation, and recovery. DO NOT diagnose left-vs-right muscle imbalances or prescribe unilateral asymmetry-correction exercises based on segmental numbers.
+COACH MEMORY RULE: Respect active_soreness_triggers, preferred_swaps (favor the athlete's preferred swap alternatives over avoided ones), and recent_notes alongside extra_notes. Use last_weights_by_id / progression_hints to set exact starting weights.
 
 2. AVAILABLE GYM EQUIPMENT (STRICT CONSTRAINT):
 {_compact_json(equipment_packet)}
@@ -459,6 +464,7 @@ Return strict JSON:
         last_weights_by_id=history_ctx["last_weights_by_id"],
         split_hint=primary_split,
         rotation_hint=split_rotation,
+        prefer_tracked_weights=True,
     )
 
     # Deterministic post-translation guardrails: enforce split, equipment, joint-stress exclusions, and direct DB backfill

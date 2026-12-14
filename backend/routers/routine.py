@@ -17,8 +17,13 @@ from schemas.routine import (
     SetLogItem,
 )
 from services.coach_ai import generate_personalized_routine
+from services.coach_memory import update_coach_memory_on_log
 from services.plan_translator import resolve_single_exercise, translate_raw_plan
-from services.progression import audit_session_sets, compute_split_volume_delta
+from services.progression import (
+    audit_session_sets,
+    compute_split_volume_delta,
+    recompute_user_exercise_weights,
+)
 
 router = APIRouter(tags=["routine"])
 
@@ -105,19 +110,38 @@ async def match_exercise(
     last_weight_kg = None
     if "-" in canonical_id:
         try:
-            w_res = (
-                supabase.table("set_logs")
-                .select("weight_kg, workout_sessions!inner(user_id)")
+            uew_res = (
+                supabase.table("user_exercise_weights")
+                .select("recommended_weight_kg, last_weight_kg")
+                .eq("user_id", user.user_id)
                 .eq("exercise_id", canonical_id)
-                .eq("workout_sessions.user_id", user.user_id)
-                .order("created_at", desc=True)
-                .limit(1)
+                .maybe_single()
                 .execute()
             )
-            if w_res.data and float(w_res.data[0].get("weight_kg") or 0) > 0:
-                last_weight_kg = float(w_res.data[0]["weight_kg"])
+            if uew_res and isinstance(uew_res.data, dict):
+                rec = uew_res.data.get("recommended_weight_kg")
+                last = uew_res.data.get("last_weight_kg")
+                candidate_w = float(rec if rec is not None and float(rec) > 0 else (last or 0.0))
+                if candidate_w > 0:
+                    last_weight_kg = candidate_w
         except Exception as exc:
-            print(f"Match last_weight lookup note: {exc}")
+            print(f"Match user_exercise_weights lookup note: {exc}")
+
+        if last_weight_kg is None:
+            try:
+                w_res = (
+                    supabase.table("set_logs")
+                    .select("weight_kg, workout_sessions!inner(user_id)")
+                    .eq("exercise_id", canonical_id)
+                    .eq("workout_sessions.user_id", user.user_id)
+                    .order("created_at", desc=True)
+                    .limit(1)
+                    .execute()
+                )
+                if w_res.data and float(w_res.data[0].get("weight_kg") or 0) > 0:
+                    last_weight_kg = float(w_res.data[0]["weight_kg"])
+            except Exception as exc:
+                print(f"Match last_weight lookup note: {exc}")
 
     latency = (time.perf_counter() - start_time) * 1000
     return MediatorMatchResponse(
@@ -148,6 +172,13 @@ def log_routine(
     completed_sets = list(deduped_sets.values())
     total_volume = sum(s.weight_kg * s.reps for s in completed_sets)
 
+    swaps_payload = [
+        {"from_name": s.from_name, "to_name": s.to_name, "swapped_at": s.swapped_at}
+        for s in req.swaps
+        if s.from_name and s.to_name
+    ]
+    clean_notes = (req.session_notes or "").strip()[:400]
+
     session_row = {
         "user_id": user.user_id,
         "split_name": req.split_name,
@@ -158,6 +189,8 @@ def log_routine(
         "total_volume_kg": float(total_volume),
         "coach_rationale": req.coach_rationale,
         "raw_plan_text": req.raw_plan_text,
+        "session_notes": clean_notes,
+        "swaps": swaps_payload,
     }
     s_res = supabase.table("workout_sessions").insert(session_row).execute()
     if not s_res.data:
@@ -185,6 +218,20 @@ def log_routine(
         sets_list=completed_sets,
     )
     split_type_val = req.split_type or "PULL_A"
+    recompute_user_exercise_weights(
+        supabase=supabase,
+        user_id=user.user_id,
+        exercise_ids=[s.exercise_id for s in completed_sets],
+    )
+    update_coach_memory_on_log(
+        supabase=supabase,
+        user_id=user.user_id,
+        soreness_flags=req.soreness_flags,
+        swaps=swaps_payload,
+        session_notes=clean_notes,
+        split_type=split_type_val,
+    )
+
     volume_delta = compute_split_volume_delta(
         supabase=supabase,
         user_id=user.user_id,

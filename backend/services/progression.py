@@ -273,6 +273,168 @@ def compute_split_volume_delta(
     return 0.0
 
 
+def fetch_user_exercise_weights_map(supabase: Client, user_id: str) -> Dict[str, float]:
+    """Return {exercise_id: preferred_weight_kg} from user_exercise_weights beyond recent session window."""
+    weight_map: Dict[str, float] = {}
+    try:
+        res = (
+            supabase.table("user_exercise_weights")
+            .select("exercise_id, recommended_weight_kg, last_weight_kg")
+            .eq("user_id", user_id)
+            .execute()
+        )
+        rows = res.data if isinstance(res.data, list) else []
+        for row in rows:
+            eid = str(row.get("exercise_id") or "")
+            rec = row.get("recommended_weight_kg")
+            last = row.get("last_weight_kg")
+            val = float(rec if rec is not None and float(rec) > 0 else (last or 0.0))
+            if eid and val > 0:
+                weight_map[eid] = round(val, 2)
+    except Exception as exc:
+        print(f"user_exercise_weights fetch note for {user_id}: {exc}")
+    return weight_map
+
+
+def _recommended_weight_from_verdict(
+    verdict: ProgressionVerdict,
+    fallback_weight: float,
+    ex_name: str,
+    equipment_tag: Optional[str] = None,
+) -> float:
+    if verdict.status == "Progression Approved":
+        bump = _equipment_increment(ex_name, equipment_tag=equipment_tag)
+        return round(fallback_weight + bump, 2)
+    return round(fallback_weight, 2)
+
+
+def recompute_user_exercise_weights(
+    supabase: Client,
+    user_id: str,
+    exercise_ids: List[str],
+) -> None:
+    """Recompute last/best/recommended weights in user_exercise_weights after log, edit, or delete."""
+    uuid_eids = sorted({str(eid) for eid in exercise_ids if eid and "-" in str(eid)})
+    if not uuid_eids:
+        return
+
+    ex_meta: Dict[str, Dict[str, Any]] = {}
+    try:
+        ex_res = (
+            supabase.table("exercises")
+            .select("id, canonical_name, equipment_tag, stability_tier")
+            .in_("id", uuid_eids)
+            .execute()
+        )
+        if isinstance(ex_res.data, list):
+            ex_meta = {str(e["id"]): e for e in ex_res.data}
+    except Exception:
+        ex_meta = {}
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for eid in uuid_eids:
+        try:
+            hist_res = (
+                supabase.table("set_logs")
+                .select(
+                    "weight_kg, reps, rpe, set_number, session_id, created_at, "
+                    "workout_sessions!inner(id, user_id, created_at)"
+                )
+                .eq("exercise_id", eid)
+                .eq("workout_sessions.user_id", user_id)
+                .order("created_at", desc=True)
+                .limit(30)
+                .execute()
+            )
+            rows = [
+                r for r in (hist_res.data if isinstance(hist_res.data, list) else [])
+                if int(r.get("reps") or 0) > 0 and float(r.get("weight_kg") or 0) > 0
+            ]
+        except Exception as exc:
+            print(f"recompute_user_exercise_weights query note ({eid}): {exc}")
+            continue
+
+        if not rows:
+            try:
+                (
+                    supabase.table("user_exercise_weights")
+                    .delete()
+                    .eq("user_id", user_id)
+                    .eq("exercise_id", eid)
+                    .execute()
+                )
+            except Exception as exc:
+                print(f"user_exercise_weights delete note ({eid}): {exc}")
+            continue
+
+        def _row_sort_key(r: Dict[str, Any]) -> tuple[str, str, int]:
+            ws = r.get("workout_sessions") or {}
+            sess_ts = str((ws.get("created_at") if isinstance(ws, dict) else "") or r.get("created_at") or "")
+            set_ts = str(r.get("created_at") or "")
+            return (sess_ts, set_ts, int(r.get("set_number") or 0))
+
+        rows.sort(key=_row_sort_key, reverse=True)
+        buckets = _group_sets_by_session(rows)
+        latest_sets = buckets[0] if buckets else rows
+        prior_sets = [s for b in buckets[1:] for s in b] if len(buckets) > 1 else []
+
+        top_latest = max(
+            latest_sets,
+            key=lambda s: (float(s.get("weight_kg") or 0), int(s.get("reps") or 0)),
+        )
+        last_weight = float(top_latest.get("weight_kg") or 0)
+        last_reps = int(top_latest.get("reps") or 0)
+        last_rpe = float(top_latest.get("rpe") or 8.5)
+        best_weight = max(float(r.get("weight_kg") or 0) for r in rows)
+        last_session_id = str(latest_sets[0].get("session_id") or "") or None
+        ws_meta = latest_sets[0].get("workout_sessions") or {}
+        last_performed_at = str(
+            (ws_meta.get("created_at") if isinstance(ws_meta, dict) else "")
+            or latest_sets[0].get("created_at")
+            or now_iso
+        )
+
+        meta = ex_meta.get(eid, {})
+        ex_name = meta.get("canonical_name") or "Exercise"
+        eq_tag = meta.get("equipment_tag")
+        rep_target = "10–12" if meta.get("stability_tier") in {"B", "C"} else "8–10"
+        verdict = evaluate_exercise_progression(
+            ex_name=ex_name,
+            sets_list=latest_sets,
+            prior_sets=prior_sets,
+            target_reps=rep_target,
+            equipment_tag=eq_tag,
+        )
+        recommended_weight = _recommended_weight_from_verdict(
+            verdict=verdict,
+            fallback_weight=last_weight,
+            ex_name=ex_name,
+            equipment_tag=eq_tag,
+        )
+
+        payload: Dict[str, Any] = {
+            "user_id": user_id,
+            "exercise_id": eid,
+            "last_weight_kg": round(last_weight, 2),
+            "last_reps": last_reps,
+            "last_rpe": round(last_rpe, 1),
+            "best_weight_kg": round(best_weight, 2),
+            "recommended_weight_kg": round(recommended_weight, 2),
+            "last_performed_at": last_performed_at,
+            "updated_at": now_iso,
+        }
+        if last_session_id:
+            payload["last_session_id"] = last_session_id
+
+        try:
+            supabase.table("user_exercise_weights").upsert(
+                payload,
+                on_conflict="user_id,exercise_id",
+            ).execute()
+        except Exception as exc:
+            print(f"user_exercise_weights upsert note ({eid}): {exc}")
+
+
 def audit_session_sets(
     supabase: Client,
     user_id: str,
@@ -362,7 +524,8 @@ def build_history_context(supabase: Client, user_id: str, limit: int = 7) -> Dic
     res = (
         supabase.table("workout_sessions")
         .select(
-            "id, split_name, split_type, duration_minutes, energy_score, total_volume_kg, created_at, "
+            "id, split_name, split_type, duration_minutes, energy_score, total_volume_kg, "
+            "soreness_flags, session_notes, swaps, created_at, "
             "set_logs(id, exercise_id, set_number, weight_kg, reps, rpe, created_at, "
             "exercises(id, canonical_name, primary_muscle, stability_tier, equipment_tag))"
         )
@@ -440,6 +603,9 @@ def build_history_context(supabase: Client, user_id: str, limit: int = 7) -> Dic
                 "duration_minutes": sess.get("duration_minutes"),
                 "energy_score": sess.get("energy_score"),
                 "total_volume_kg": float(sess.get("total_volume_kg") or 0),
+                "soreness_flags": sess.get("soreness_flags") or [],
+                "session_notes": sess.get("session_notes") or "",
+                "swaps": sess.get("swaps") or [],
                 "exercises": [g["name"] for g in sess_ex_groups.values()],
             }
         )
@@ -483,10 +649,16 @@ def build_history_context(supabase: Client, user_id: str, limit: int = 7) -> Dic
             "ready": remaining_h <= 0,
         }
 
+    tracked_weights = fetch_user_exercise_weights_map(supabase, user_id)
+    merged_weights = {eid: h["last_weight_kg"] for eid, h in progression_hints.items()}
+    for eid, w in tracked_weights.items():
+        if w > 0:
+            merged_weights[eid] = w
+
     return {
         "suggested_next_split": suggested_next_split,
         "recent_sessions": recent_summaries,
         "progression_hints": list(progression_hints.values()),
-        "last_weights_by_id": {eid: h["last_weight_kg"] for eid, h in progression_hints.items()},
+        "last_weights_by_id": merged_weights,
         "muscle_recovery": muscle_recovery,
     }

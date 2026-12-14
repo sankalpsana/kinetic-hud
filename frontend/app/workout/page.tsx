@@ -14,7 +14,7 @@ import {
   getActiveWorkout,
   saveActiveWorkout,
 } from '@/lib/activeWorkout';
-import type { CompletedSet, ExerciseItem } from '@/types/workout';
+import type { CompletedSet, ExerciseItem, SessionSwapItem } from '@/types/workout';
 
 const AUTO_REST_KEY = 'kinetic_hud_auto_rest';
 
@@ -88,6 +88,8 @@ function WorkoutContent() {
   const [currentExIndex, setCurrentExIndex] = useState<number>(0);
   const [currentSetNumber, setCurrentSetNumber] = useState<number>(1);
   const [completedSets, setCompletedSets] = useState<CompletedSet[]>([]);
+  const [swaps, setSwaps] = useState<SessionSwapItem[]>([]);
+  const [sessionNotes, setSessionNotes] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -169,6 +171,8 @@ function WorkoutContent() {
               sorenessFlags: flags,
               exercises: data.exercises,
               completedSets: [],
+              swaps: [],
+              sessionNotes: '',
               currentExIndex: 0,
               currentSetNumber: 1,
               stage: 'staging',
@@ -189,6 +193,8 @@ function WorkoutContent() {
             setCurrentExIndex(0);
             setCurrentSetNumber(1);
             setCompletedSets([]);
+            setSwaps([]);
+            setSessionNotes('');
             setStage('staging');
             setSessionStartTime(startedAt);
             setRestEndTime(null);
@@ -244,6 +250,8 @@ function WorkoutContent() {
         setEnergyScore(stored.energyScore || 4);
         setSorenessFlags(stored.sorenessFlags || []);
         setCompletedSets(stored.completedSets || []);
+        setSwaps(stored.swaps || []);
+        setSessionNotes(stored.sessionNotes || '');
         setCurrentExIndex(idx);
         setCurrentSetNumber(stored.currentSetNumber || curDone.length + 1);
         setStage(stored.stage || 'staging');
@@ -282,6 +290,8 @@ function WorkoutContent() {
       sorenessFlags,
       exercises,
       completedSets,
+      swaps,
+      sessionNotes,
       currentExIndex,
       currentSetNumber,
       stage,
@@ -302,6 +312,8 @@ function WorkoutContent() {
     sorenessFlags,
     exercises,
     completedSets,
+    swaps,
+    sessionNotes,
     currentExIndex,
     currentSetNumber,
     stage,
@@ -604,6 +616,21 @@ function WorkoutContent() {
         ? matchEx.last_weight_kg
         : null;
 
+    const prevTarget = exercises[swapTargetIndex];
+    if (
+      prevTarget &&
+      prevTarget.name.trim().toLowerCase() !== swapMatchResult.canonical_name.trim().toLowerCase()
+    ) {
+      setSwaps((prev) => [
+        ...prev,
+        {
+          from_name: prevTarget.name,
+          to_name: swapMatchResult.canonical_name,
+          swapped_at: new Date().toISOString(),
+        },
+      ]);
+    }
+
     setExercises((prev) => {
       const updated = [...prev];
       const target = updated[swapTargetIndex];
@@ -670,6 +697,8 @@ function WorkoutContent() {
         soreness_flags: sorenessFlags,
         coach_rationale: coachRationale || null,
         raw_plan_text: rawPlanText,
+        session_notes: sessionNotes.trim(),
+        swaps,
         sets: setsToLog,
       });
       sessionStorage.setItem('last_workout_summary', JSON.stringify(data));
@@ -786,6 +815,8 @@ function WorkoutContent() {
               isTimerRunning={isTimerRunning}
               autoStartRest={autoStartRest}
               isSaving={isSaving}
+              sessionNotes={sessionNotes}
+              onChangeSessionNotes={setSessionNotes}
               onSetWeight={(fn) => setWeight(fn)}
               onSetReps={(fn) => setReps(fn)}
               onSetRpe={setRpe}

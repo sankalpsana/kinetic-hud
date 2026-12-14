@@ -1,4 +1,4 @@
-import type { CompletedSet, ExerciseItem } from '@/types/workout';
+import type { CompletedSet, ExerciseItem, SessionSwapItem } from '@/types/workout';
 
 export interface ActiveWorkoutState {
   splitName: string;
@@ -11,6 +11,8 @@ export interface ActiveWorkoutState {
   sorenessFlags: string[];
   exercises: ExerciseItem[];
   completedSets: CompletedSet[];
+  swaps?: SessionSwapItem[];
+  sessionNotes?: string;
   currentExIndex: number;
   currentSetNumber: number;
   stage: 'staging' | 'active';

@@ -162,26 +162,13 @@ export default function UniversalCatalogModal({
                         </span>
                       </div>
                     )}
-                    <div className="flex flex-col min-w-0">
-                      <span className="font-body text-sm font-semibold text-[#dfe2ef] truncate">
+                    <div className="flex flex-col min-w-0 flex-1">
+                      <span className="font-body text-sm font-semibold text-[#dfe2ef] leading-snug line-clamp-2 break-words">
                         {item.display_name}
                       </span>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="font-metric text-[9px] uppercase text-[#86948a]">
-                          {item.category.replace('_', ' ')}
-                        </span>
-                        {inMyGym && (
-                          <span
-                            className={`font-metric text-[9px] uppercase font-bold px-1.5 py-0.5 rounded ${
-                              item.is_available
-                                ? 'bg-[#4edea3]/10 text-[#4edea3]'
-                                : 'bg-[#262a34] text-[#ffb95f]'
-                            }`}
-                          >
-                            {item.is_available ? 'In My Gym' : 'Disabled'}
-                          </span>
-                        )}
-                      </div>
+                      <span className="font-body text-[11px] text-[#86948a] truncate mt-0.5">
+                        {item.resistance_curve || item.common_gym_brands || 'Tap to inspect'}
+                      </span>
                     </div>
                   </div>
 

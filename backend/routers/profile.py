@@ -20,6 +20,7 @@ from schemas.profile import (
     UserProfileUpdateRequest,
 )
 from services.body_scan import parse_body_comp_photo, sync_latest_scan_to_profile
+from services.coach_memory import prune_coach_memory
 from services.crypto import encrypt_secret, has_encryption_secret
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
@@ -29,6 +30,7 @@ def _with_key_status(row: Dict[str, Any], user: AuthenticatedUser) -> Dict[str, 
     resolved = resolve_user_key_status(user, bind_to_request=False)
     return {
         **row,
+        "coach_memory": prune_coach_memory(row.get("coach_memory")),
         "has_gemini_key": resolved.has_personal_gemini_key,
         "gemini_key_last4": resolved.gemini_key_last4,
     }
@@ -132,6 +134,66 @@ def delete_personal_gemini_key(user: AuthenticatedUser = Depends(get_current_use
     supabase.table("user_api_keys").delete().eq("user_id", user.user_id).execute()
     invalidate_user_auth_cache(user.user_id)
     return {"success": True, "has_gemini_key": False, "gemini_key_last4": None}
+
+
+@router.delete("/coach-memory")
+def clear_coach_memory(
+    kind: str = "all",
+    key: str = "",
+    user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Dismiss a single coach_memory trigger/swap/note or clear all stored memory items."""
+    supabase = get_supabase()
+    res = (
+        supabase.table("user_profiles")
+        .select("coach_memory")
+        .eq("user_id", user.user_id)
+        .maybe_single()
+        .execute()
+    )
+    current = prune_coach_memory(res.data.get("coach_memory") if res and res.data else {})
+
+    clean_kind = (kind or "all").strip().lower()
+    clean_key = (key or "").strip().lower()
+
+    if clean_kind == "all" or not clean_key:
+        if clean_kind == "soreness":
+            current["active_soreness_triggers"] = []
+        elif clean_kind == "swap":
+            current["preferred_swaps"] = []
+        elif clean_kind == "note":
+            current["recent_notes"] = []
+        else:
+            current = {
+                "active_soreness_triggers": [],
+                "preferred_swaps": [],
+                "recent_notes": [],
+            }
+    elif clean_kind == "soreness":
+        current["active_soreness_triggers"] = [
+            t for t in current["active_soreness_triggers"]
+            if str(t.get("tag") or t.get("note") or "").strip().lower() != clean_key
+        ]
+    elif clean_kind == "swap":
+        current["preferred_swaps"] = [
+            s for s in current["preferred_swaps"]
+            if f"{s.get('avoided', '')}->{s.get('preferred', '')}".strip().lower() != clean_key
+        ]
+    elif clean_kind == "note":
+        current["recent_notes"] = [
+            n for n in current["recent_notes"]
+            if str(n.get("logged_at") or n.get("note") or "").strip().lower() != clean_key
+        ]
+
+    updated = prune_coach_memory(current)
+    supabase.table("user_profiles").update(
+        {
+            "coach_memory": updated,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+    ).eq("user_id", user.user_id).execute()
+
+    return {"success": True, "coach_memory": updated}
 
 
 @router.post("/scan-body-comp")

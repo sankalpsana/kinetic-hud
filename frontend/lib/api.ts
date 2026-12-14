@@ -5,9 +5,11 @@ import type {
   BodyScan,
   CandidateGifOption,
   CanonicalExerciseOption,
+  CoachMemory,
   MachineCandidate,
   PastSession,
   RoutineGenerateResponse,
+  SessionSwapItem,
   SummaryData,
   UserEquipment,
   UserProfile,
@@ -92,6 +94,15 @@ export const api = {
       '/api/profile/gemini-key',
       { method: 'DELETE' }
     ),
+
+  clearCoachMemory: (kind: 'soreness' | 'swap' | 'note' | 'all' = 'all', key = '') => {
+    const params = new URLSearchParams({ kind });
+    if (key) params.set('key', key);
+    return apiRequest<{ success: boolean; coach_memory: CoachMemory }>(
+      `/api/profile/coach-memory?${params.toString()}`,
+      { method: 'DELETE' }
+    );
+  },
   getBodyScans: (limit = 50) =>
     apiRequest<{ scans: BodyScan[]; total: number }>(`/api/profile/body-scans?limit=${limit}`),
   logBodyScan: (payload: Partial<BodyScan>) =>
@@ -201,6 +212,8 @@ export const api = {
     soreness_flags: string[];
     coach_rationale?: string | null;
     raw_plan_text?: string | null;
+    session_notes?: string;
+    swaps?: SessionSwapItem[];
     sets: Array<{
       exercise_id: string;
       set_number: number;
