@@ -12,7 +12,7 @@ from PIL import Image, ImageOps
 from google.genai import types
 from supabase import Client
 
-from config import GEMINI_MODEL, get_gemini_client, has_gemini_key, raise_if_personal_key_error
+from config import GEMINI_MODEL, build_json_config, get_gemini_client, has_gemini_key, raise_if_personal_key_error
 
 SYNCED_SCAN_FIELDS = [
     "weight_kg",
@@ -165,7 +165,11 @@ Return ONLY valid JSON matching this schema (use null if a field is missing/unre
                     prompt,
                     types.Part.from_bytes(data=jpeg_bytes, mime_type="image/jpeg"),
                 ],
-                config={"response_mime_type": "application/json"},
+                config=build_json_config(
+                    model_name=GEMINI_MODEL,
+                    max_output_tokens=750,
+                    temperature=0.1,
+                ),
             )
 
         resp = await asyncio.to_thread(_call)

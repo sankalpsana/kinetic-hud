@@ -1,12 +1,15 @@
 """Universal equipment catalog and per-user gym inventory endpoints."""
 
 import json
+import re
+import threading
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 from fastapi import APIRouter, Depends, HTTPException
 
 from auth import AuthenticatedUser, get_current_ai_user, get_current_user
-from config import GEMINI_MODEL, get_gemini_client, get_supabase, has_gemini_key, raise_if_personal_key_error
+from config import GEMINI_FAST_MODEL, build_json_config, get_gemini_client, get_supabase, has_gemini_key, raise_if_personal_key_error
 from schemas.equipment import (
     EquipmentDisambiguateCandidate,
     EquipmentDisambiguateRequest,
@@ -25,6 +28,16 @@ from services.equipment_service import (
 from services.visual_matcher import search_asset_catalog
 
 router = APIRouter(prefix="/api/equipment", tags=["equipment"])
+
+_DISAMBIGUATE_TTL_SECONDS = 86400.0
+_disambiguate_lock = threading.Lock()
+_disambiguate_cache: Dict[str, tuple[float, List[Dict[str, Any]]]] = {}
+
+
+def clear_disambiguate_cache() -> None:
+    """Clear in-memory machine disambiguation cache (for isolated tests)."""
+    with _disambiguate_lock:
+        _disambiguate_cache.clear()
 
 
 @router.get("")
@@ -220,12 +233,40 @@ def disambiguate_equipment(
             fallback_recommendation=str(raw.get("fallback_recommendation") or "Free Weight / Cable Equivalent"),
         )
 
+    q_tokens = {t for t in re.findall(r"[a-z0-9]+", clean_query.lower()) if len(t) > 1}
+    cache_key = " ".join(sorted(q_tokens)) or clean_query.lower()
+
+    # Fast path 1: existing shared equipment_catalog already has 2+ strong variants for this query
+    if q_tokens and existing_catalog_by_tag:
+        catalog_matches = []
+        for tag, row in existing_catalog_by_tag.items():
+            haystack = f"{row.get('display_name', '')} {tag.replace('_', ' ')}".lower()
+            if q_tokens.issubset(set(re.findall(r"[a-z0-9]+", haystack))):
+                catalog_matches.append(row)
+        if len(catalog_matches) >= 2:
+            return EquipmentDisambiguateResponse(
+                query=clean_query,
+                source="catalog_cache",
+                candidates=[_build_candidate(r, i) for i, r in enumerate(catalog_matches[:4])],
+            )
+
+    # Fast path 2: 24h in-memory TTL cache for repeat machine searches
+    now = time.monotonic()
+    with _disambiguate_lock:
+        cached_entry = _disambiguate_cache.get(cache_key)
+    if cached_entry and cached_entry[0] > now:
+        return EquipmentDisambiguateResponse(
+            query=clean_query,
+            source="cached_disambiguation",
+            candidates=[_build_candidate(raw_c, i) for i, raw_c in enumerate(cached_entry[1][:4])],
+        )
+
     if has_gemini_key():
         prompt = f"""You are a gym biomechanics equipment mediator.
 An athlete is configuring their gym inventory and searched for: "{clean_query}".
 
 Grounded visual assets matching this search:
-{json.dumps(allowed_gifs, indent=2)}
+{json.dumps(allowed_gifs, separators=(",", ": "))}
 
 Identify 2 to 4 distinct, real gym machine or equipment variants matching "{clean_query}".
 Choose image_url ONLY from the grounded list above (or default to "{default_gif}").
@@ -244,9 +285,14 @@ Return a valid JSON array:
         try:
             client = get_gemini_client()
             resp = client.models.generate_content(
-                model=GEMINI_MODEL,
+                model=GEMINI_FAST_MODEL,
                 contents=prompt,
-                config={"response_mime_type": "application/json"},
+                config=build_json_config(
+                    model_name=GEMINI_FAST_MODEL,
+                    max_output_tokens=600,
+                    temperature=0.2,
+                    disable_thinking=True,
+                ),
             )
             parsed = json.loads(resp.text)
             if isinstance(parsed, list) and parsed:
@@ -258,6 +304,13 @@ Return a valid JSON array:
                         continue
                     seen_ids.add(cand.id)
                     candidates.append(cand)
+                with _disambiguate_lock:
+                    if len(_disambiguate_cache) >= 256:
+                        _disambiguate_cache.clear()
+                    _disambiguate_cache[cache_key] = (
+                        now + _DISAMBIGUATE_TTL_SECONDS,
+                        [c.model_dump() for c in candidates],
+                    )
                 return EquipmentDisambiguateResponse(
                     query=clean_query,
                     source="gemini_flash",

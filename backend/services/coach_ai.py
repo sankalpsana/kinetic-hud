@@ -5,13 +5,31 @@ import json
 from typing import Any, Dict, List
 from supabase import Client
 
-from config import GEMINI_MODEL, get_gemini_client, has_gemini_key, raise_if_personal_key_error
+from config import GEMINI_MODEL, build_json_config, get_gemini_client, has_gemini_key, raise_if_personal_key_error
 from schemas.routine import PrescribedExercise, RoutineGenerateRequest, RoutineGenerateResponse
 from services.equipment_service import get_user_enabled_equipment
 from services.plan_translator import translate_planned_exercises
 from services.progression import CYCLE, build_history_context
 
 TIER_RANK = {"S": 0, "A": 1, "B": 2, "C": 3}
+
+
+def _strip_empty(value: Any) -> Any:
+    """Recursively omit None and empty dicts/lists to keep JSON prompts compact."""
+    if isinstance(value, dict):
+        cleaned = {}
+        for k, v in value.items():
+            c = _strip_empty(v)
+            if c is not None and c != {} and c != [] and c != "":
+                cleaned[k] = c
+        return cleaned
+    if isinstance(value, list):
+        return [_strip_empty(v) for v in value if v is not None]
+    return value
+
+
+def _compact_json(value: Any) -> str:
+    return json.dumps(_strip_empty(value), ensure_ascii=False, separators=(",", ": "))
 
 
 def _movement_sequence_priority(ex: Dict[str, Any], primary_split: str) -> tuple[int, str]:
@@ -141,6 +159,19 @@ async def generate_personalized_routine(
 ) -> RoutineGenerateResponse:
     """Assemble full athlete context packet, run personalized Gemini Coach, and translate into visual cards."""
 
+    def _fetch_db_candidates(split_code: str) -> List[Dict[str, Any]]:
+        try:
+            raw = (
+                supabase.table("exercises")
+                .select("*")
+                .eq("primary_split", split_code)
+                .execute()
+                .data
+            )
+            return raw if isinstance(raw, list) else []
+        except Exception:
+            return []
+
     def _fetch_context():
         prof_res = supabase.table("user_profiles").select("*").eq("user_id", user_id).maybe_single().execute()
         profile = prof_res.data or {}
@@ -156,10 +187,10 @@ async def generate_personalized_routine(
                 .select("measured_at, source, weight_kg, smm_kg, fat_mass_kg, body_fat_pct")
                 .eq("user_id", user_id)
                 .order("measured_at", desc=True)
-                .limit(5)
+                .limit(3)
                 .execute()
             )
-            scan_rows = scans_res.data or []
+            scan_rows = scans_res.data if isinstance(scans_res.data, list) else []
         except Exception as exc:
             print(f"Body scans context note: {exc}")
 
@@ -170,6 +201,8 @@ async def generate_personalized_routine(
     target_split_type = _resolve_target_split(req, history_ctx["suggested_next_split"])
     primary_split, split_rotation = target_split_type.split("_")
     display_split_name = SPLIT_NAMES.get(target_split_type, f"{primary_split.capitalize()} Day {split_rotation}")
+
+    all_split_ex = await asyncio.to_thread(_fetch_db_candidates, primary_split)
 
     available_gear = [e for e in equipment_rows if e.get("is_available", True)]
     available_tags = {str(e["equipment_tag"]).lower() for e in available_gear if e.get("equipment_tag")}
@@ -187,7 +220,10 @@ async def generate_personalized_routine(
     else:
         energy_mode = f"Standard Hypertrophy Target (1–2 RIR, {default_sets} sets)"
 
-    # Build AI Coach Prompt with full context packet
+    allowed_eq = available_tags | {"bodyweight"}
+    sequenced_catalog = _sequence_fallback_candidates(all_split_ex, primary_split, split_rotation)
+
+    # Build AI Coach Prompt with compact context + equipment-filtered canonical names
     ai_plan = None
     if has_gemini_key():
         equipment_packet = [
@@ -196,7 +232,6 @@ async def generate_personalized_routine(
                 "display_name": e.get("display_name") or e.get("equipment_tag"),
                 "category": e.get("category"),
                 "resistance_curve": e.get("resistance_curve"),
-                "common_gym_brands": e.get("common_gym_brands"),
             }
             for e in available_gear
         ]
@@ -218,7 +253,7 @@ async def generate_personalized_routine(
             "body_type": profile.get("body_type"),
             "scan_provider": profile.get("scan_provider"),
             "latest_scan_at": profile.get("latest_scan_at"),
-            "recent_body_comp_trend": scan_rows,
+            "recent_body_comp_trend": scan_rows[:3],
             "age": profile.get("age"),
             "sex": profile.get("sex"),
             "training_goal": profile.get("training_goal") or "hypertrophy",
@@ -226,23 +261,39 @@ async def generate_personalized_routine(
             "weekly_days": profile.get("weekly_days") or 4,
             "extra_notes": profile.get("extra_notes") or "",
         }
+        canonical_catalog_packet = [
+            {
+                "name": ex["canonical_name"],
+                "muscle": ex.get("primary_muscle", ""),
+                "equipment_tag": str(ex.get("equipment_tag") or "").lower(),
+            }
+            for ex, _ in sequenced_catalog
+            if (
+                not str(ex.get("equipment_tag") or "").lower()
+                or str(ex.get("equipment_tag") or "").lower() in allowed_eq
+            )
+            and not any(f in exclusion_tags for f in [str(s).lower() for s in (ex.get("joint_stress_flags") or [])])
+        ][:24]
+
+        history_packet = {
+            "recent_sessions": history_ctx["recent_sessions"][:5],
+            "progression_hints": history_ctx["progression_hints"],
+            "muscle_recovery": history_ctx["muscle_recovery"],
+        }
+
         coach_prompt = f"""You are an elite evidence-based hypertrophy coach (Jeff Nippard methodology: lengthened stretch bias, high stability S/A-tier movements, zero junk volume).
-Design today's personalized workout using this athlete's complete telemetry packet:
+Design today's personalized workout using this athlete's telemetry packet:
 
 1. ATHLETE BIOMETRICS, BODY COMPOSITION & EXTRA NOTES:
-{json.dumps(biometrics_packet, indent=2)}
+{_compact_json(biometrics_packet)}
 BODY COMPOSITION RULE: Consider SMM, fat mass, BMR, ECW ratio, target weight, trend history, and segmental distribution holistically for overall training density, muscle preservation, and recovery. DO NOT diagnose left-vs-right muscle imbalances or prescribe unilateral asymmetry-correction exercises based on segmental numbers.
 
 2. AVAILABLE GYM EQUIPMENT (STRICT CONSTRAINT):
-{json.dumps(equipment_packet, indent=2)}
+{_compact_json(equipment_packet)}
 CRITICAL RULE: ONLY prescribe exercises performable with the available equipment list above! Never prescribe a machine or bar not in this list.
 
 3. TRAINING HISTORY, DOUBLE-PROGRESSION VERDICTS & RECOVERY:
-{json.dumps({
-    "recent_sessions": history_ctx["recent_sessions"],
-    "progression_hints": history_ctx["progression_hints"],
-    "muscle_recovery": history_ctx["muscle_recovery"],
-}, indent=2)}
+{_compact_json(history_packet)}
 
 4. TODAY'S READINESS & CONSTRAINTS:
 - Requested Split: {target_split_type} ({display_split_name})
@@ -256,6 +307,10 @@ CRITICAL RULE: ONLY prescribe exercises performable with the available equipment
 - PUSH (PUSH_A / PUSH_B): High-stability S/A-tier primary chest presses early -> secondary chest / lengthened-bias overhead triceps + cable lateral raises -> isolation finishers LAST.
 - PULL (PULL_A / PULL_B): Primary vertical/horizontal S-tier pulls (e.g., Chest-Supported T-Bar Row, Neutral-Grip Lat Pulldown) early -> lengthened-stretch bicep curls (Bayesian Cable Curl / Incline DB Curl) -> rear-delt/trap finishers LAST.
 - For EVERY exercise, provide BOTH a specific `biomechanical_cue` for form execution AND a slot placement rationale in `reasoning` (e.g., "Slot 1: Pump blood into the hamstrings and lubricate the knee joint before Hack Squat").
+
+6. KNOWN CANONICAL EXERCISES ({primary_split} • COMPATIBLE GEAR):
+{_compact_json(canonical_catalog_packet)}
+CATALOG RULE: Prefer exact `name` values from list #6 whenever a canonical exercise fits cleanly; invent a new movement name only if no catalog exercise fits.
 
 Return strict JSON:
 {{
@@ -285,7 +340,11 @@ Return strict JSON:
                 return gemini.models.generate_content(
                     model=GEMINI_MODEL,
                     contents=coach_prompt,
-                    config={"response_mime_type": "application/json"},
+                    config=build_json_config(
+                        model_name=GEMINI_MODEL,
+                        max_output_tokens=1600,
+                        temperature=0.3,
+                    ),
                 )
 
             resp = await asyncio.to_thread(_call_coach)
@@ -295,19 +354,6 @@ Return strict JSON:
         except Exception as exc:
             raise_if_personal_key_error(exc)
             print(f"Gemini Coach fallback to deterministic DB engine: {exc}")
-
-    def _fetch_db_candidates() -> List[Dict[str, Any]]:
-        try:
-            raw = (
-                supabase.table("exercises")
-                .select("*")
-                .eq("primary_split", primary_split)
-                .execute()
-                .data
-            )
-            return raw if isinstance(raw, list) else []
-        except Exception:
-            return []
 
     def _to_planned_item(ex: Dict[str, Any], slot_idx: int, slot_why: str) -> Dict[str, Any]:
         return {
@@ -322,19 +368,62 @@ Return strict JSON:
             "reasoning": f"Slot {slot_idx}: {slot_why}",
         }
 
+    def _db_row_to_prescribed(ex: Dict[str, Any], slot_idx: int, slot_why: str) -> PrescribedExercise:
+        eid = str(ex.get("id") or "")
+        cname = str(ex.get("canonical_name") or "Exercise")
+        suggested_w = float(history_ctx["last_weights_by_id"].get(eid, 0) or 0)
+        if suggested_w <= 0:
+            cn_l = cname.lower()
+            if "squat" in cn_l or "leg press" in cn_l or "rdl" in cn_l or "deadlift" in cn_l:
+                suggested_w = 60.0
+            elif "press" in cn_l or "row" in cn_l or "pulldown" in cn_l:
+                suggested_w = 35.0
+            else:
+                suggested_w = 15.0
+        return PrescribedExercise(
+            exercise_id=eid,
+            name=cname,
+            primary_muscle=str(ex.get("primary_muscle") or "Prime Movers"),
+            movement_pattern=str(ex.get("movement_pattern") or "Hypertrophy"),
+            equipment_tag=str(ex.get("equipment_tag") or "machine"),
+            joint_stress_flags=ex.get("joint_stress_flags") or [],
+            gif_url=str(ex.get("gif_url") or ""),
+            video_url=str(ex.get("video_url") or ex.get("gif_url") or ""),
+            poster_image_url=str(ex.get("poster_image_url") or ex.get("gif_url") or ""),
+            target_muscle_svg_tag=str(ex.get("target_muscle_svg_tag") or "quads"),
+            tempo_recommendation=str(
+                ex.get("tempo_recommendation")
+                or "3s controlled eccentric, 1s stretch hold, explosive concentric"
+            ),
+            biomechanical_cue=str(
+                ex.get("biomechanical_cue")
+                or "Control 3-second eccentric and train deep lengthened stretch."
+            ),
+            primary_split=str(ex.get("primary_split") or primary_split),
+            split_rotation=str(ex.get("split_rotation") or split_rotation),
+            target_division=str(ex.get("target_division") or "general_hypertrophy"),
+            resistance_profile=str(ex.get("resistance_profile") or "lengthened"),
+            stability_tier=str(ex.get("stability_tier") or "A"),
+            sets=default_sets,
+            target_reps="8–10" if ex.get("stability_tier") in ["S", "A"] else "10–12",
+            target_weight_kg=suggested_w,
+            rest_seconds=int(ex.get("rest_default_seconds") or 120),
+            reasoning=f"Slot {slot_idx}: {slot_why}",
+            verification_status=str(ex.get("verification_status") or "verified"),
+            created_by_ai=bool(ex.get("created_by_ai", False)),
+            match_source="catalog_direct",
+        )
+
     # Deterministic fallback if Gemini is unavailable or fails
     if not ai_plan:
-        all_split_ex = await asyncio.to_thread(_fetch_db_candidates)
-        sequenced = _sequence_fallback_candidates(all_split_ex, primary_split, split_rotation)
-
         planned_fallback = []
         seen_names: set[str] = set()
-        for ex, why in sequenced:
+        for ex, why in sequenced_catalog:
             eq_tag = str(ex.get("equipment_tag") or "").lower()
             stress = [str(s).lower() for s in (ex.get("joint_stress_flags") or [])]
             if any(f in exclusion_tags for f in stress):
                 continue
-            if eq_tag and eq_tag not in available_tags and eq_tag != "bodyweight":
+            if eq_tag and eq_tag not in allowed_eq:
                 continue
             cname = ex["canonical_name"].strip().lower()
             if cname in seen_names:
@@ -372,8 +461,7 @@ Return strict JSON:
         rotation_hint=split_rotation,
     )
 
-    # Deterministic post-translation guardrails: enforce split, equipment, joint-stress exclusions, and count backfill
-    allowed_eq = available_tags | {"bodyweight"}
+    # Deterministic post-translation guardrails: enforce split, equipment, joint-stress exclusions, and direct DB backfill
     guarded: List[PrescribedExercise] = []
     seen_ids: set[str] = set()
     seen_names_post: set[str] = set()
@@ -394,12 +482,9 @@ Return strict JSON:
         seen_names_post.add(name_key)
         guarded.append(ex)
 
-    if len(guarded) < max_exercises:
-        db_pool = await asyncio.to_thread(_fetch_db_candidates)
-        sequenced_pool = _sequence_fallback_candidates(db_pool, primary_split, split_rotation)
-        extra_planned: List[Dict[str, Any]] = []
-        for ex, why in sequenced_pool:
-            if len(guarded) + len(extra_planned) >= max_exercises:
+    if len(guarded) < max_exercises and sequenced_catalog:
+        for ex, why in sequenced_catalog:
+            if len(guarded) >= max_exercises:
                 break
             eid = str(ex.get("id") or "")
             cname_key = str(ex.get("canonical_name") or "").strip().lower()
@@ -414,21 +499,7 @@ Return strict JSON:
             if eid:
                 seen_ids.add(eid)
             seen_names_post.add(cname_key)
-            extra_planned.append(_to_planned_item(ex, len(guarded) + len(extra_planned) + 1, why))
-
-        if extra_planned:
-            backfilled = await translate_planned_exercises(
-                supabase=supabase,
-                planned_items=extra_planned,
-                available_equipment_tags=available_tags,
-                last_weights_by_id=history_ctx["last_weights_by_id"],
-                split_hint=primary_split,
-                rotation_hint=split_rotation,
-            )
-            for b_ex in backfilled:
-                if len(guarded) >= max_exercises:
-                    break
-                guarded.append(b_ex)
+            guarded.append(_db_row_to_prescribed(ex, len(guarded) + 1, why))
 
     prescribed = guarded[:max_exercises]
 

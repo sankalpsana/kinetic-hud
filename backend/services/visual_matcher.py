@@ -11,7 +11,7 @@ import httpx
 from PIL import Image
 from google.genai import types
 
-from config import DATA_DIR, GEMINI_MODEL, get_gemini_client, has_gemini_key
+from config import DATA_DIR, GEMINI_FAST_MODEL, build_json_config, get_gemini_client, has_gemini_key
 
 MUSCLE_SYNONYMS: Dict[str, List[str]] = {
     "chest": ["chest", "pectorals", "pec", "upper chest", "sternal"],
@@ -55,8 +55,28 @@ def load_asset_catalog() -> List[Dict[str, str]]:
         return json.load(f)
 
 
+SHORTHAND_TOKEN_EXPANSIONS: Dict[str, str] = {
+    "db": "dumbbell",
+    "dbs": "dumbbell",
+    "bb": "barbell",
+    "inc": "incline",
+    "incl": "incline",
+    "rdl": "romanian",
+    "ohp": "overhead",
+    "ext": "extension",
+    "lat": "lat",
+    "pulldown": "pulldown",
+}
+
+
 def _tokenize(text: str) -> set[str]:
-    return {t for t in re.split(r"[^a-z0-9]+", (text or "").lower()) if len(t) > 1}
+    raw_tokens = re.split(r"[^a-z0-9]+", (text or "").lower())
+    out: set[str] = set()
+    for t in raw_tokens:
+        if len(t) <= 1 or t in {"deg", "degree", "degrees"}:
+            continue
+        out.add(SHORTHAND_TOKEN_EXPANSIONS.get(t, t))
+    return out
 
 
 def search_asset_catalog(
@@ -237,9 +257,14 @@ async def score_gifs_with_gemini_vision(
 
         def _call_vision():
             return gemini.models.generate_content(
-                model=GEMINI_MODEL,
+                model=GEMINI_FAST_MODEL,
                 contents=contents,
-                config={"response_mime_type": "application/json"},
+                config=build_json_config(
+                    model_name=GEMINI_FAST_MODEL,
+                    max_output_tokens=320,
+                    temperature=0.1,
+                    disable_thinking=True,
+                ),
             )
 
         resp = await asyncio.to_thread(_call_vision)

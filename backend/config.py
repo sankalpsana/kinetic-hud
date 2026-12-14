@@ -15,6 +15,7 @@ DATA_DIR = BASE_DIR / "data"
 load_dotenv(BASE_DIR / ".env")
 
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_FAST_MODEL = os.environ.get("GEMINI_FAST_MODEL", GEMINI_MODEL)
 
 _request_gemini_key: ContextVar[Optional[str]] = ContextVar("request_gemini_key", default=None)
 _using_personal_gemini_key: ContextVar[bool] = ContextVar("using_personal_gemini_key", default=False)
@@ -59,11 +60,36 @@ def get_gemini_key() -> str:
     return require_env("GEMINI_API_KEY")
 
 
-def get_gemini_client(api_key_override: Optional[str] = None):
-    """Create a Google GenAI client using an explicit override, personal key, or shared key."""
+@lru_cache(maxsize=64)
+def _cached_genai_client(api_key: str):
+    """Reuse google.genai Client (and underlying HTTP pool) per API key."""
     from google import genai
+
+    return genai.Client(api_key=api_key)
+
+
+def get_gemini_client(api_key_override: Optional[str] = None):
+    """Return cached Google GenAI client for explicit override, personal key, or shared key."""
     key = (api_key_override or "").strip() or get_gemini_key()
-    return genai.Client(api_key=key)
+    return _cached_genai_client(key)
+
+
+def build_json_config(
+    *,
+    model_name: str = "",
+    max_output_tokens: Optional[int] = None,
+    temperature: Optional[float] = None,
+    disable_thinking: bool = False,
+) -> dict:
+    """Build bounded JSON generation config compatible with google-genai and test doubles."""
+    cfg: dict = {"response_mime_type": "application/json"}
+    if temperature is not None:
+        cfg["temperature"] = temperature
+    if max_output_tokens is not None:
+        cfg["max_output_tokens"] = max_output_tokens
+    if disable_thinking and "2.5" in (model_name or GEMINI_FAST_MODEL):
+        cfg["thinking_config"] = {"thinking_budget": 0}
+    return cfg
 
 
 def raise_if_personal_key_error(exc: Exception) -> None:
