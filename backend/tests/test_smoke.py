@@ -839,6 +839,185 @@ class BackendSmokeTests(unittest.TestCase):
         enabled = get_user_enabled_equipment(mock_sb, "user-del")
         self.assertEqual(enabled, [])
 
+    def test_ai_prompt_includes_canonical_catalog_and_compact_json(self):
+        import asyncio
+        from unittest.mock import patch
+        from schemas.routine import RoutineGenerateRequest
+        from services.coach_ai import generate_personalized_routine
+
+        captured_prompts = []
+
+        class DummyResp:
+            text = '{"split_name":"Legs Day A","focus_subtitle":"Quads","coach_rationale":"Ok","adjustment_summary":"Ok","exercises":[{"name":"45° Incline Leg Press","primary_muscle":"Quadriceps","equipment_tag":"leg_press","sets":3,"target_reps":"8-10","target_weight_kg":120,"rest_seconds":120}]}'
+
+        class DummyModels:
+            def generate_content(self, model, contents, config):
+                captured_prompts.append(contents)
+                return DummyResp()
+
+        class DummyGemini:
+            models = DummyModels()
+
+        legs_catalog = [
+            {"id": "e1", "canonical_name": "45° Incline Leg Press", "primary_muscle": "Quadriceps", "equipment_tag": "leg_press", "primary_split": "LEGS", "split_rotation": "A", "stability_tier": "S"},
+            {"id": "e2", "canonical_name": "Hack Squat", "primary_muscle": "Quadriceps", "equipment_tag": "hack_squat", "primary_split": "LEGS", "split_rotation": "A", "stability_tier": "S"},
+        ]
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "user_profiles":
+                tbl.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = {
+                    "user_id": "u1",
+                    "weight_kg": 82.0,
+                    "smm_kg": None,
+                    "extra_notes": "",
+                }
+            elif name == "user_equipment":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = [
+                    {"equipment_tag": "leg_press", "display_name": "45 Leg Press", "is_available": True}
+                ]
+            elif name == "workout_sessions":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "body_scans":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "exercises":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = legs_catalog
+                tbl.select.return_value.execute.return_value.data = legs_catalog
+            elif name == "exercise_aliases":
+                tbl.select.return_value.execute.return_value.data = []
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+
+        req = RoutineGenerateRequest(time_minutes=30, energy_score=4, split_type="LEGS_A")
+        with patch("services.coach_ai.has_gemini_key", return_value=True), patch(
+            "services.coach_ai.get_gemini_client", return_value=DummyGemini()
+        ), patch("services.plan_translator.has_gemini_key", return_value=False):
+            res = asyncio.run(generate_personalized_routine(mock_sb, "u1", req))
+
+        prompt_txt = captured_prompts[0]
+        self.assertIn("6. KNOWN CANONICAL EXERCISES", prompt_txt)
+        catalog_section = prompt_txt.split("6. KNOWN CANONICAL EXERCISES", 1)[1]
+        self.assertIn("45° Incline Leg Press", catalog_section)
+        # Disabled hack_squat should not be offered in compatible catalog packet
+        self.assertNotIn("Hack Squat", catalog_section)
+        # Null biometrics omitted & compact JSON used
+        self.assertNotIn('"smm_kg": null', prompt_txt)
+        self.assertEqual(res.exercises[0].match_source, "alias_cache")
+
+    def test_shorthand_normalization_and_deterministic_raw_plan_skip_gemini(self):
+        import asyncio
+        from unittest.mock import patch
+        from services.plan_translator import resolve_single_exercise, translate_raw_plan
+
+        catalog = [
+            {
+                "id": "ex-1",
+                "canonical_name": "Dumbbell Romanian Deadlift",
+                "primary_muscle": "Hamstrings",
+                "equipment_tag": "dumbbells",
+                "primary_split": "LEGS",
+                "split_rotation": "B",
+                "rest_default_seconds": 120,
+            },
+            {
+                "id": "ex-2",
+                "canonical_name": "45° Chest-Supported T-Bar Row",
+                "primary_muscle": "Upper Back",
+                "equipment_tag": "machine",
+                "primary_split": "PULL",
+                "split_rotation": "B",
+                "rest_default_seconds": 120,
+            },
+        ]
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "exercises":
+                tbl.select.return_value.execute.return_value.data = catalog
+            elif name == "exercise_aliases":
+                tbl.select.return_value.execute.return_value.data = []
+            elif name == "workout_sessions":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+
+        with patch("services.plan_translator.get_gemini_client") as mock_get_client:
+            # 1) Shorthand "DB RDL" and punctuation variant "45 deg Chest Supported T Bar Row" resolve locally
+            matched_rdl, src1 = asyncio.run(resolve_single_exercise(mock_sb, "DB RDL"))
+            matched_row, src2 = asyncio.run(resolve_single_exercise(mock_sb, "45 deg Chest Supported T Bar Row"))
+            self.assertEqual(matched_rdl["canonical_name"], "Dumbbell Romanian Deadlift")
+            self.assertEqual(matched_row["canonical_name"], "45° Chest-Supported T-Bar Row")
+            self.assertEqual(src1, "alias_cache")
+            self.assertEqual(src2, "alias_cache")
+
+            # 2) Clean structured pasted plan resolves end-to-end with 0 Gemini calls
+            plan = "1. DB RDL - 3x8-10 @ 30kg\n2. 45° Chest-Supported T-Bar Row: 3x10-12"
+            res = asyncio.run(translate_raw_plan(mock_sb, "u1", plan))
+            mock_get_client.assert_not_called()
+
+        self.assertEqual(len(res.exercises), 2)
+        self.assertEqual(res.exercises[0].target_weight_kg, 30.0)
+        self.assertEqual(res.exercises[1].target_reps, "10–12")
+
+    def test_disambiguate_ttl_cache_and_genai_client_reuse(self):
+        from unittest.mock import patch
+        from config import _cached_genai_client, get_gemini_client
+        from routers.equipment import clear_disambiguate_cache
+
+        clear_disambiguate_cache()
+        _cached_genai_client.cache_clear()
+
+        call_count = 0
+
+        class DummyResp:
+            text = '[{"id":"converging_chest_press","display_name":"Converging Chest Press Machine","category":"machines","image_url":"https://cdn.jsdelivr.net/gh/omercotkd/exercises-gifs@main/assets/0577.gif","resistance_curve":"Peak tension in stretch","common_gym_brands":"Prime / Hammer Strength","fallback_recommendation":"Incline Dumbbell Press"}]'
+
+        class DummyModels:
+            def generate_content(self, model, contents, config):
+                nonlocal call_count
+                call_count += 1
+                return DummyResp()
+
+        class DummyGemini:
+            models = DummyModels()
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            tbl.select.return_value.execute.return_value.data = []
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="user-cache", email="cache@example.com", role="athlete"
+        )
+        client = TestClient(web_app)
+
+        with patch("routers.equipment.get_supabase", return_value=mock_sb), patch(
+            "routers.equipment.has_gemini_key", return_value=True
+        ), patch("routers.equipment.get_gemini_client", return_value=DummyGemini()):
+            r1 = client.post("/api/equipment/search-disambiguate", json={"query": "converging press"})
+            r2 = client.post("/api/equipment/search-disambiguate", json={"query": "converging press"})
+
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.json()["source"], "gemini_flash")
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.json()["source"], "cached_disambiguation")
+        self.assertEqual(call_count, 1)
+
+        # Client instance caching check per key
+        with patch("google.genai.Client", side_effect=lambda api_key: {"key": api_key}) as mock_ctor:
+            c1 = get_gemini_client("test-key-abc")
+            c2 = get_gemini_client("test-key-abc")
+            c3 = get_gemini_client("test-key-xyz")
+            self.assertIs(c1, c2)
+            self.assertIsNot(c1, c3)
+            self.assertEqual(mock_ctor.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -6,7 +6,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 from supabase import Client
 
-from config import GEMINI_MODEL, get_gemini_client, has_gemini_key, raise_if_personal_key_error
+from config import GEMINI_FAST_MODEL, build_json_config, get_gemini_client, has_gemini_key, raise_if_personal_key_error
 from schemas.routine import PrescribedExercise, RoutineGenerateResponse
 from services.equipment_service import ensure_catalog_entry, normalize_equipment_tag
 from services.visual_matcher import find_top_candidate_gifs, score_gifs_with_gemini_vision
@@ -16,9 +16,33 @@ VALID_ROTATIONS = {"A", "B"}
 VALID_PROFILES = {"lengthened", "shortened", "even"}
 VALID_TIERS = {"S", "A", "B", "C"}
 
+_SHORTHAND_EXPANSIONS: Dict[str, str] = {
+    "db": "dumbbell",
+    "dbs": "dumbbell",
+    "bb": "barbell",
+    "ez": "ez",
+    "inc": "incline",
+    "incl": "incline",
+    "rdl": "romanian deadlift",
+    "ohp": "overhead press",
+    "ext": "extension",
+}
+
+
+def _normalize_exercise_key(text: str) -> str:
+    """Normalize degree symbols, punctuation, and common gym shorthands for cache matching."""
+    raw = (text or "").lower().replace("°", " ")
+    tokens = [t for t in re.split(r"[^a-z0-9]+", raw) if t and t not in {"deg", "degree", "degrees"}]
+    expanded: List[str] = []
+    for t in tokens:
+        rep = _SHORTHAND_EXPANSIONS.get(t, t)
+        expanded.extend(rep.split())
+    return " ".join(expanded)
+
 
 def _tokenize_name(text: str) -> set[str]:
-    return {t for t in re.split(r"[^a-z0-9]+", (text or "").lower()) if len(t) > 1}
+    norm = _normalize_exercise_key(text)
+    return {t for t in norm.split() if len(t) > 1}
 
 
 def _pre_rank_exercises(
@@ -81,8 +105,15 @@ async def _load_catalog_and_aliases(supabase: Client) -> Tuple[List[Dict[str, An
         aname = str(row.get("alias_name") or "").strip().lower()
         if aname and aid in ex_by_id:
             alias_map[aname] = ex_by_id[aid]
+            norm_a = _normalize_exercise_key(aname)
+            if norm_a:
+                alias_map.setdefault(norm_a, ex_by_id[aid])
     for e in ex_rows:
-        alias_map[e["canonical_name"].strip().lower()] = e
+        cname_l = e["canonical_name"].strip().lower()
+        alias_map[cname_l] = e
+        norm_c = _normalize_exercise_key(cname_l)
+        if norm_c:
+            alias_map.setdefault(norm_c, e)
     return ex_rows, alias_map
 
 
@@ -119,7 +150,7 @@ async def _semantic_match_candidate(
     prompt = f"""You are a biomechanical gym exercise mediator.
 Target movement requested: "{query}" (equipment context: "{equipment_hint or 'any'}")
 Available canonical exercises:
-{json.dumps(compact_candidates, indent=2)}
+{json.dumps(compact_candidates, separators=(",", ": "))}
 
 Rules:
 - Only return a match if it is biomechanically the SAME movement pattern and compatible equipment (confidence >= 0.8).
@@ -134,9 +165,14 @@ Return strict JSON:
 
         def _call():
             return client.models.generate_content(
-                model=GEMINI_MODEL,
+                model=GEMINI_FAST_MODEL,
                 contents=prompt,
-                config={"response_mime_type": "application/json"},
+                config=build_json_config(
+                    model_name=GEMINI_FAST_MODEL,
+                    max_output_tokens=180,
+                    temperature=0.1,
+                    disable_thinking=True,
+                ),
             )
 
         resp = await asyncio.to_thread(_call)
@@ -223,9 +259,14 @@ Return strict JSON with these exact keys:
 
         def _call():
             return client.models.generate_content(
-                model=GEMINI_MODEL,
+                model=GEMINI_FAST_MODEL,
                 contents=prompt,
-                config={"response_mime_type": "application/json"},
+                config=build_json_config(
+                    model_name=GEMINI_FAST_MODEL,
+                    max_output_tokens=450,
+                    temperature=0.15,
+                    disable_thinking=True,
+                ),
             )
 
         resp = await asyncio.to_thread(_call)
@@ -274,11 +315,19 @@ async def resolve_single_exercise(
         all_exercises, alias_map = await _load_catalog_and_aliases(supabase)
 
     clean_query = query.strip().lower()
+    norm_query = _normalize_exercise_key(query)
 
-    # Step 1: Exact name or Alias Cache Hit
-    if clean_query in alias_map:
-        cached = alias_map[clean_query]
-        # Verify equipment compatibility if filtering by user's gym gear (optional for direct swap/translation)
+    # Step 1: Exact, Normalized Shorthand, or Token-Set Match (<2ms)
+    cached = alias_map.get(clean_query) or (alias_map.get(norm_query) if norm_query else None)
+    if not cached:
+        q_tokens = _tokenize_name(query)
+        if len(q_tokens) >= 2:
+            for ex in all_exercises:
+                if _tokenize_name(ex.get("canonical_name", "")) == q_tokens:
+                    cached = ex
+                    break
+
+    if cached:
         if not available_equipment_tags:
             return cached, "alias_cache"
         eq_tag = str(cached.get("equipment_tag") or "").lower()
@@ -396,9 +445,12 @@ async def translate_planned_exercises(
     last_weights_by_id: Optional[Dict[str, float]] = None,
     split_hint: str = "PULL",
     rotation_hint: str = "A",
+    all_exercises: Optional[List[Dict[str, Any]]] = None,
+    alias_map: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> List[PrescribedExercise]:
     """Resolve all planned exercises concurrently through Match-or-Create and attach visual assets."""
-    all_exercises, alias_map = await _load_catalog_and_aliases(supabase)
+    if all_exercises is None or alias_map is None:
+        all_exercises, alias_map = await _load_catalog_and_aliases(supabase)
     weights_lookup = last_weights_by_id or {}
 
     async def _resolve_one(item: Dict[str, Any]) -> PrescribedExercise:
@@ -479,6 +531,68 @@ async def translate_planned_exercises(
     return unique_resolved
 
 
+def _try_deterministic_plan_parse(
+    plan_text: str,
+    alias_map: Dict[str, Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Parse structured 'Exercise - 3x8-10 [@ 60kg]' lines directly if every line hits alias_map."""
+    items: List[Dict[str, Any]] = []
+    split_votes: Dict[str, int] = {}
+    for raw_line in plan_text.splitlines():
+        line = re.sub(r"^\s*(?:\d+[\.\)]\s*|[-*•]\s*)", "", raw_line).strip()
+        if len(line) < 3:
+            continue
+        weight_m = re.search(r"@\s*(\d+(?:\.\d+)?)\s*(?:kg|kgs)?", line, re.IGNORECASE)
+        target_w = float(weight_m.group(1)) if weight_m else 0.0
+
+        set_rep_m = re.search(
+            r"(\d+)\s*(?:sets?\s*)?[x×]\s*(\d+(?:\s*[-–]\s*\d+)?)",
+            line,
+            re.IGNORECASE,
+        )
+        if not set_rep_m:
+            return None
+        sets_n = max(1, min(10, int(set_rep_m.group(1))))
+        reps_str = re.sub(r"\s+", "", set_rep_m.group(2)).replace("-", "–")
+
+        name_part = line[:set_rep_m.start()].strip(" -–—:\t")
+        if not name_part:
+            return None
+
+        norm_name = _normalize_exercise_key(name_part)
+        matched = alias_map.get(name_part.lower()) or (alias_map.get(norm_name) if norm_name else None)
+        if not matched:
+            return None
+
+        sp = str(matched.get("primary_split") or "PULL").upper()
+        rot = str(matched.get("split_rotation") or "A").upper()
+        split_key = f"{sp}_{rot}"
+        split_votes[split_key] = split_votes.get(split_key, 0) + 1
+
+        items.append(
+            {
+                "name": matched["canonical_name"],
+                "primary_muscle": matched.get("primary_muscle", ""),
+                "equipment_tag": matched.get("equipment_tag", ""),
+                "sets": sets_n,
+                "target_reps": reps_str,
+                "target_weight_kg": target_w,
+                "rest_seconds": int(matched.get("rest_default_seconds") or 120),
+            }
+        )
+
+    if not items:
+        return None
+    best_split = max(split_votes.items(), key=lambda kv: kv[1])[0] if split_votes else "PULL_A"
+    return {
+        "split_type": best_split,
+        "split_name": "Translated Workout Plan",
+        "focus_subtitle": "Custom Plan Translator",
+        "coach_rationale": "Built directly from your workout plan using verified exercise matches and saved weights.",
+        "exercises": items,
+    }
+
+
 async def translate_raw_plan(
     supabase: Client,
     user_id: str,
@@ -488,7 +602,8 @@ async def translate_raw_plan(
     soreness_text: str = "",
 ) -> RoutineGenerateResponse:
     """Parse free-form user/coach workout text into structured exercises and visual cards."""
-    parsed_plan: Dict[str, Any] = {
+    all_exercises, alias_map = await _load_catalog_and_aliases(supabase)
+    parsed_plan = _try_deterministic_plan_parse(plan_text, alias_map) or {
         "split_type": "PULL_A",
         "split_name": "Custom Translated Session",
         "focus_subtitle": "Translated Custom Workout Plan",
@@ -496,7 +611,7 @@ async def translate_raw_plan(
         "exercises": [],
     }
 
-    if has_gemini_key():
+    if not parsed_plan.get("exercises") and has_gemini_key():
         prompt = f"""Parse the following workout plan text into structured JSON.
 Athlete notes/soreness context: "{soreness_text}"
 Raw Workout Plan:
@@ -528,9 +643,14 @@ Return strict JSON:
 
             def _call():
                 return client.models.generate_content(
-                    model=GEMINI_MODEL,
+                    model=GEMINI_FAST_MODEL,
                     contents=prompt,
-                    config={"response_mime_type": "application/json"},
+                    config=build_json_config(
+                        model_name=GEMINI_FAST_MODEL,
+                        max_output_tokens=1100,
+                        temperature=0.1,
+                        disable_thinking=True,
+                    ),
                 )
 
             resp = await asyncio.to_thread(_call)
@@ -587,6 +707,8 @@ Return strict JSON:
         last_weights_by_id=weights_by_id,
         split_hint=primary_split,
         rotation_hint=rotation,
+        all_exercises=all_exercises,
+        alias_map=alias_map,
     )
 
     return RoutineGenerateResponse(
