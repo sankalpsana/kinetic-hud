@@ -107,9 +107,12 @@ export interface UserEquipment {
   display_name: string;
   image_url?: string | null;
   is_available: boolean;
+  in_user_gym?: boolean;
   fallback_recommendation?: string | null;
   resistance_curve?: string | null;
   common_gym_brands?: string | null;
+  created_by_ai?: boolean;
+  verification_status?: VerificationStatus;
 }
 
 export interface MachineCandidate {

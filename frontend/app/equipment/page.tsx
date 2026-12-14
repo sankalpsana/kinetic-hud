@@ -22,10 +22,11 @@ export default function EquipmentPage() {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
-  // Manual Gear Add State
+  // Manual Gear Add & Feedback State
   const [manualName, setManualName] = useState<string>('');
   const [manualCategory, setManualCategory] = useState<EquipmentCategory>('machines');
   const [successToast, setSuccessToast] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const cacheKey = user ? `kinetic_hud_equipment_${user.id}` : 'kinetic_hud_equipment';
 
@@ -55,7 +56,11 @@ export default function EquipmentPage() {
           localStorage.setItem(cacheKey, JSON.stringify(data.equipment));
         }
       } catch (err) {
-        console.warn('Equipment sync notice:', err);
+        if (mounted) {
+          setErrorBanner(
+            err instanceof Error ? err.message : 'Unable to sync equipment inventory with server.'
+          );
+        }
       } finally {
         if (mounted) setLoadingInventory(false);
       }
@@ -68,38 +73,84 @@ export default function EquipmentPage() {
   }, [authLoading, user, cacheKey]);
 
   const triggerToast = (msg: string) => {
+    setErrorBanner(null);
     setSuccessToast(msg);
     setTimeout(() => setSuccessToast(null), 3000);
   };
 
-  // Single clean API write (no duplicate Supabase direct write)
-  const persistSingleItem = async (item: UserEquipment) => {
+  // Single clean API write with optimistic rollback and surfaced errors
+  const persistSingleItem = async (
+    item: UserEquipment,
+    previousList: UserEquipment[],
+    onSuccessMessage?: string
+  ): Promise<boolean> => {
     try {
-      await api.saveEquipmentItem(item);
+      const res = await api.saveEquipmentItem(item);
+      if (res.item) {
+        setEquipmentList((prev) => {
+          const merged = prev.map((e) =>
+            e.equipment_tag === res.item.equipment_tag ? { ...res.item, in_user_gym: true } : e
+          );
+          localStorage.setItem(cacheKey, JSON.stringify(merged));
+          return merged;
+        });
+      }
+      if (onSuccessMessage) {
+        triggerToast(onSuccessMessage);
+      } else {
+        setErrorBanner(null);
+      }
+      return true;
     } catch (e) {
-      console.error('Failed to persist equipment item:', e);
+      setEquipmentList(previousList);
+      localStorage.setItem(cacheKey, JSON.stringify(previousList));
+      setSuccessToast(null);
+      setErrorBanner(
+        e instanceof Error
+          ? `Failed to save ${item.display_name}: ${e.message}`
+          : `Failed to save ${item.display_name}. Change reverted.`
+      );
+      return false;
     }
   };
 
   const toggleItem = async (tag: string) => {
+    const previousList = equipmentList;
+    const existing = equipmentList.find((i) => i.equipment_tag === tag);
+    if (!existing) return;
+
+    const nextAvailable = !existing.is_available;
+    const changed: UserEquipment = {
+      ...existing,
+      is_available: nextAvailable,
+      in_user_gym: true,
+    };
     const updated = equipmentList.map((item) =>
-      item.equipment_tag === tag ? { ...item, is_available: !item.is_available } : item
+      item.equipment_tag === tag ? changed : item
     );
+
     setEquipmentList(updated);
     localStorage.setItem(cacheKey, JSON.stringify(updated));
 
-    const changed = updated.find((i) => i.equipment_tag === tag);
-    if (changed) {
-      await persistSingleItem(changed);
-    }
+    const successMsg = existing.in_user_gym === false && nextAvailable
+      ? `Added ${changed.display_name} to In My Gym`
+      : undefined;
+    await persistSingleItem(changed, previousList, successMsg);
   };
 
   const applyPreset = async (preset: 'commercial' | 'home' | 'hotel') => {
+    const previousList = equipmentList;
+    const previousPreset = activePreset;
     setActivePreset(preset);
+    setErrorBanner(null);
+
     const homeTags = ['barbell', 'dumbbells', 'squat_rack', 'adjustable_bench'];
     const hotelTags = ['dumbbells', 'adjustable_bench'];
 
     const updated = equipmentList.map((item) => {
+      if (item.in_user_gym === false) {
+        return item;
+      }
       let isAvailable = item.is_available;
       if (preset === 'commercial') {
         isAvailable = item.equipment_tag !== 'preacher_bench' && item.equipment_tag !== 'hack_squat';
@@ -113,12 +164,21 @@ export default function EquipmentPage() {
 
     setEquipmentList(updated);
     localStorage.setItem(cacheKey, JSON.stringify(updated));
-    triggerToast(`Preset applied: ${preset.toUpperCase()}`);
 
+    const userGymRows = updated.filter((item) => item.in_user_gym !== false);
     try {
-      await api.saveEquipmentBatch(updated);
+      await api.saveEquipmentBatch(userGymRows);
+      triggerToast(`Preset applied: ${preset.toUpperCase()}`);
     } catch (e) {
-      console.error('Failed to sync preset batch:', e);
+      setActivePreset(previousPreset);
+      setEquipmentList(previousList);
+      localStorage.setItem(cacheKey, JSON.stringify(previousList));
+      setSuccessToast(null);
+      setErrorBanner(
+        e instanceof Error
+          ? `Failed to apply ${preset} preset: ${e.message}`
+          : 'Failed to sync preset with server. Changes reverted.'
+      );
     }
   };
 
@@ -140,7 +200,11 @@ export default function EquipmentPage() {
       }
     } catch (err) {
       console.error('Disambiguation search failed:', err);
-      setSearchError('Could not connect to machine disambiguation service. Please try again.');
+      setSearchError(
+        err instanceof Error
+          ? err.message
+          : 'Could not connect to machine disambiguation service. Please try again.'
+      );
       setDisambiguateCandidates([]);
     } finally {
       setIsSearching(false);
@@ -148,12 +212,14 @@ export default function EquipmentPage() {
   };
 
   const handleSelectCandidate = async (cand: MachineCandidate) => {
+    const previousList = equipmentList;
     const newItem: UserEquipment = {
       equipment_tag: cand.id,
-      category: 'machines',
+      category: cand.category || 'machines',
       display_name: cand.display_name,
       image_url: cand.image_url,
       is_available: true,
+      in_user_gym: true,
       fallback_recommendation: cand.fallback_recommendation || 'Dumbbells / Cable Machine Equivalent',
       resistance_curve: cand.resistance_curve,
       common_gym_brands: cand.common_gym_brands,
@@ -165,15 +231,24 @@ export default function EquipmentPage() {
 
     setIsModalOpen(false);
     setSearchQuery('');
-    triggerToast(`Added ${cand.display_name} to Cables & Machines`);
 
-    await persistSingleItem(newItem);
+    await persistSingleItem(
+      newItem,
+      previousList,
+      `Added ${cand.display_name} to In My Gym & Universal Catalog`
+    );
   };
 
   const handleAddManual = async () => {
     if (!manualName.trim()) return;
 
+    const previousList = equipmentList;
     const tag = manualName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    if (!tag) {
+      setErrorBanner('Please enter at least one letter or number for equipment name.');
+      return;
+    }
+
     const newItem: UserEquipment = {
       equipment_tag: tag,
       category: manualCategory,
@@ -183,6 +258,7 @@ export default function EquipmentPage() {
           ? 'https://cdn.jsdelivr.net/gh/omercotkd/exercises-gifs@main/assets/0577.gif'
           : 'https://cdn.jsdelivr.net/gh/omercotkd/exercises-gifs@main/assets/0313.gif',
       is_available: true,
+      in_user_gym: true,
       fallback_recommendation: 'Alternative Free Weight / Bodyweight equivalent',
       resistance_curve: 'Profile depends on equipment setup',
       common_gym_brands: 'Commercial / Home standard',
@@ -192,17 +268,23 @@ export default function EquipmentPage() {
     setEquipmentList(updated);
     localStorage.setItem(cacheKey, JSON.stringify(updated));
     setManualName('');
-    triggerToast(`Added ${newItem.display_name} to inventory`);
 
-    await persistSingleItem(newItem);
+    await persistSingleItem(
+      newItem,
+      previousList,
+      `Added ${newItem.display_name} to In My Gym & Universal Catalog`
+    );
   };
 
-  const freeWeights = equipmentList.filter((i) => i.category === 'free_weights');
-  const cablesAndMachines = equipmentList.filter((i) => i.category === 'cables' || i.category === 'machines');
-  const accessories = equipmentList.filter((i) => i.category === 'accessories');
+  const myGymItems = equipmentList.filter((i) => i.in_user_gym !== false);
+  const universalCatalogItems = equipmentList.filter((i) => i.in_user_gym === false && !i.is_available);
 
-  const availableCount = equipmentList.filter((i) => i.is_available).length;
-  const excludedCount = equipmentList.length - availableCount;
+  const freeWeights = myGymItems.filter((i) => i.category === 'free_weights');
+  const cablesAndMachines = myGymItems.filter((i) => i.category === 'cables' || i.category === 'machines');
+  const accessories = myGymItems.filter((i) => i.category === 'accessories');
+
+  const availableCount = myGymItems.filter((i) => i.is_available).length;
+  const excludedCount = myGymItems.length - availableCount;
 
   return (
     <>
@@ -262,15 +344,15 @@ export default function EquipmentPage() {
               <div className="bg-[#1c1f29] rounded-xl p-3 flex flex-col justify-between border border-[#1F2937] shadow-sm">
                 <div className="flex items-center justify-between mb-1">
                   <span className="font-metric text-[10px] text-[#bbcabf] uppercase font-semibold">
-                    Available Gear
+                    In My Gym
                   </span>
                   <span className="material-symbols-outlined text-[#4edea3] text-[18px]">check_circle</span>
                 </div>
                 <div className="flex items-baseline gap-1">
                   <span className="font-metric text-[26px] text-[#4edea3] font-bold">{availableCount}</span>
-                  <span className="font-body text-[12px] text-[#bbcabf]">in gym</span>
+                  <span className="font-body text-[12px] text-[#bbcabf]">enabled</span>
                 </div>
-                <span className="font-body text-[11px] text-[#86948a] mt-0.5">Ready for Coach AI</span>
+                <span className="font-body text-[11px] text-[#86948a] mt-0.5">Active for Coach AI</span>
               </div>
 
               <div className="bg-[#1c1f29] rounded-xl p-3 flex flex-col justify-between border border-[#1F2937] shadow-sm">
@@ -330,6 +412,23 @@ export default function EquipmentPage() {
               </div>
             </section>
 
+            {errorBanner && (
+              <div className="p-3 bg-[#ef4444]/15 border border-[#ef4444]/40 text-[#ffb4ab] rounded-xl text-xs font-body flex items-start justify-between gap-2 shadow-lg">
+                <div className="flex items-start gap-2">
+                  <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
+                  <span>{errorBanner}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setErrorBanner(null)}
+                  aria-label="Dismiss equipment error"
+                  className="text-[#ffb4ab] hover:text-white shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[16px]">close</span>
+                </button>
+              </div>
+            )}
+
             {successToast && (
               <div className="p-3 bg-[#003824] border border-[#4edea3] text-[#4edea3] rounded-xl text-xs font-metric font-semibold flex items-center gap-2 shadow-lg">
                 <span className="material-symbols-outlined text-[18px]">check_circle</span>
@@ -356,6 +455,18 @@ export default function EquipmentPage() {
                 title="Accessories & Support Gear"
                 icon="sports_gymnastics"
                 items={accessories}
+                onToggle={toggleItem}
+              />
+            )}
+
+            {universalCatalogItems.length > 0 && (
+              <EquipmentCategorySection
+                title="Available in Universal Catalog"
+                icon="public"
+                badgeText="Community Gear"
+                subtitle="Added by athletes • Tap + Add to enable in your gym"
+                actionStyle="add"
+                items={universalCatalogItems}
                 onToggle={toggleItem}
               />
             )}

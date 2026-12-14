@@ -7,6 +7,7 @@ from supabase import Client
 
 from config import GEMINI_MODEL, get_gemini_client, has_gemini_key, raise_if_personal_key_error
 from schemas.routine import PrescribedExercise, RoutineGenerateRequest, RoutineGenerateResponse
+from services.equipment_service import get_user_enabled_equipment
 from services.plan_translator import translate_planned_exercises
 from services.progression import CYCLE, build_history_context
 
@@ -60,20 +61,6 @@ def _sequence_fallback_candidates(
     ranked.sort(key=lambda item: (item[0], item[1], item[2]))
     return [(ex, why) for _, _, _, ex, why in ranked]
 
-DEFAULT_EQUIPMENT_TEMPLATE = [
-    {"equipment_tag": "barbell", "category": "free_weights", "display_name": "Barbell & Plates", "is_available": True, "fallback_recommendation": "Dumbbells / Smith Machine"},
-    {"equipment_tag": "dumbbells", "category": "free_weights", "display_name": "Dumbbells", "is_available": True, "fallback_recommendation": "Cable Machine / Kettlebells"},
-    {"equipment_tag": "squat_rack", "category": "free_weights", "display_name": "Squat Rack", "is_available": True, "fallback_recommendation": "Hack Squat / Leg Press"},
-    {"equipment_tag": "adjustable_bench", "category": "free_weights", "display_name": "Bench (Flat / Incline)", "is_available": True, "fallback_recommendation": "Floor Press / Stability Ball"},
-    {"equipment_tag": "preacher_bench", "category": "free_weights", "display_name": "Preacher Curl Bench", "is_available": False, "fallback_recommendation": "Incline DB Curl / Cable Spider Curl"},
-    {"equipment_tag": "cable_crossover", "category": "cables", "display_name": "Cable Crossover Station", "is_available": True, "fallback_recommendation": "Resistance Bands / Dumbbell Flyes"},
-    {"equipment_tag": "lat_pulldown", "category": "machines", "display_name": "Lat Pulldown Station", "is_available": True, "fallback_recommendation": "Pull-Up Bar / Inverted Row"},
-    {"equipment_tag": "cable_row", "category": "machines", "display_name": "Seated Cable Row", "is_available": True, "fallback_recommendation": "Dumbbell Row / Chest-Supported T-Bar"},
-    {"equipment_tag": "hack_squat", "category": "machines", "display_name": "Hack Squat Machine", "is_available": False, "fallback_recommendation": "45° Leg Press / Belt Squat"},
-    {"equipment_tag": "leg_press", "category": "machines", "display_name": "45° Leg Press", "is_available": True, "fallback_recommendation": "Bulgarian Split Squat / Goblet Squat"},
-    {"equipment_tag": "leg_extension_curl", "category": "machines", "display_name": "Leg Curl & Extension", "is_available": True, "fallback_recommendation": "DB Romanian Deadlift / Nordic Curl"},
-    {"equipment_tag": "machine", "category": "machines", "display_name": "Selectorized Machines", "is_available": True, "fallback_recommendation": "Dumbbells / Cables"},
-]
 
 SPLIT_NAMES = {
     "PULL_A": "Pull Day A (Lats & Deep Stretch)",
@@ -158,15 +145,7 @@ async def generate_personalized_routine(
         prof_res = supabase.table("user_profiles").select("*").eq("user_id", user_id).maybe_single().execute()
         profile = prof_res.data or {}
 
-        eq_res = supabase.table("user_equipment").select("*").eq("user_id", user_id).execute()
-        equipment_rows = eq_res.data or []
-        if not equipment_rows:
-            seeded = [{**row, "user_id": user_id} for row in DEFAULT_EQUIPMENT_TEMPLATE]
-            try:
-                supabase.table("user_equipment").upsert(seeded, on_conflict="user_id,equipment_tag").execute()
-            except Exception as exc:
-                print(f"Equipment seed note: {exc}")
-            equipment_rows = seeded
+        equipment_rows = get_user_enabled_equipment(supabase, user_id)
 
         history_ctx = build_history_context(supabase, user_id=user_id, limit=7)
 
@@ -195,7 +174,7 @@ async def generate_personalized_routine(
     available_gear = [e for e in equipment_rows if e.get("is_available", True)]
     available_tags = {str(e["equipment_tag"]).lower() for e in available_gear if e.get("equipment_tag")}
     if not available_tags:
-        available_tags = {"dumbbells", "adjustable_bench", "bodyweight"}
+        available_tags = {"bodyweight"}
 
     max_exercises, default_sets = _volume_targets(req.time_minutes, req.energy_score)
     exclusion_tags, soreness_notes = _deterministic_soreness_tags(req)

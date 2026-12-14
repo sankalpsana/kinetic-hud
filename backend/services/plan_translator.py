@@ -8,6 +8,7 @@ from supabase import Client
 
 from config import GEMINI_MODEL, get_gemini_client, has_gemini_key, raise_if_personal_key_error
 from schemas.routine import PrescribedExercise, RoutineGenerateResponse
+from services.equipment_service import ensure_catalog_entry, normalize_equipment_tag
 from services.visual_matcher import find_top_candidate_gifs, score_gifs_with_gemini_vision
 
 VALID_SPLITS = {"PUSH", "PULL", "LEGS"}
@@ -32,7 +33,7 @@ def _pre_rank_exercises(
     q_tokens = _tokenize_name(query)
     muscle_tokens = _tokenize_name(primary_muscle_hint)
     eq_hint_l = (equipment_hint or "").strip().lower()
-    allowed = ({t.lower() for t in available_equipment_tags} | {"bodyweight", "machine"}) if available_equipment_tags else None
+    allowed = ({t.lower() for t in available_equipment_tags} | {"bodyweight"}) if available_equipment_tags else None
 
     scored: List[tuple[float, Dict[str, Any]]] = []
     for ex in all_exercises:
@@ -155,7 +156,7 @@ Return strict JSON:
 
         if available_equipment_tags:
             eq_tag = str(matched_ex.get("equipment_tag") or "").lower()
-            allowed = {t.lower() for t in available_equipment_tags} | {"bodyweight", "machine"}
+            allowed = {t.lower() for t in available_equipment_tags} | {"bodyweight"}
             if eq_tag and eq_tag not in allowed:
                 return None
 
@@ -281,7 +282,7 @@ async def resolve_single_exercise(
         if not available_equipment_tags:
             return cached, "alias_cache"
         eq_tag = str(cached.get("equipment_tag") or "").lower()
-        allowed = {t.lower() for t in available_equipment_tags} | {"bodyweight", "machine"}
+        allowed = {t.lower() for t in available_equipment_tags} | {"bodyweight"}
         if not eq_tag or eq_tag in allowed:
             return cached, "alias_cache"
 
@@ -344,6 +345,21 @@ async def resolve_single_exercise(
     }
 
     def _insert_new_exercise() -> Dict[str, Any]:
+        synth_tag = normalize_equipment_tag(meta.get("equipment_tag") or "")
+        if synth_tag:
+            meta["equipment_tag"] = synth_tag
+            insert_payload["equipment_tag"] = synth_tag
+            try:
+                ensure_catalog_entry(
+                    supabase=supabase,
+                    equipment_tag=synth_tag,
+                    display_name=synth_tag.replace("_", " ").title(),
+                    created_by_ai=True,
+                    verification_status="auto_unverified",
+                )
+            except Exception as exc:
+                print(f"Synthesized equipment_catalog note for '{synth_tag}': {exc}")
+
         try:
             res = supabase.table("exercises").insert(insert_payload).execute()
             created = res.data[0] if res.data else insert_payload

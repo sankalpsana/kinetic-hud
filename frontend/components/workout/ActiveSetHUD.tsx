@@ -44,11 +44,18 @@ interface ActiveSetHUDProps {
   onFinishSession: () => void;
 }
 
-const RPE_OPTIONS = [
-  { value: 7.5, label: 'Easy ≤7.5' },
-  { value: 8.5, label: 'Target 8.5' },
-  { value: 9.5, label: 'Max 9.5+' },
+const EFFORT_OPTIONS = [
+  { value: 7.5, label: 'Easy' },
+  { value: 8.5, label: 'Solid' },
+  { value: 9.5, label: 'All-Out' },
 ];
+
+function getEffortLabel(rpeVal?: number): string {
+  const val = rpeVal ?? 8.5;
+  if (val <= 7.75) return 'Easy';
+  if (val >= 9.25) return 'All-Out';
+  return 'Solid';
+}
 
 export default function ActiveSetHUD({
   splitName,
@@ -123,37 +130,37 @@ export default function ActiveSetHUD({
 
   return (
     <div className="flex flex-col w-full gap-4">
-      {/* Active Session Progress & Stage/Queue Switcher */}
+      {/* Active Session Progress & Stage/List Switcher */}
       <div className="flex flex-col gap-2 bg-[#1c1f29] rounded-xl p-4 border border-[#1F2937] shadow-sm">
+        <span className="font-headline text-[17px] text-[#dfe2ef] font-semibold leading-snug">
+          {splitName}
+        </span>
         <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-col min-w-0">
-            <span className="font-headline text-[17px] text-[#dfe2ef] font-semibold truncate">{splitName}</span>
-            <span className="font-body text-[12px] text-[#bbcabf] truncate">
-              {currentExercise.primary_muscle} • Tier {currentExercise.stability_tier || 'S'}
-            </span>
-          </div>
+          <span className="font-body text-[12px] text-[#bbcabf] truncate min-w-0">
+            {currentExercise.primary_muscle} • Tier {currentExercise.stability_tier || 'S'}
+          </span>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={onBackToStaging}
-              className="font-metric text-[11px] text-[#bbcabf] hover:text-[#dfe2ef] px-2 py-1 rounded bg-[#262a34] border border-[#353943]"
+              className="font-metric text-[11px] text-[#bbcabf] hover:text-[#dfe2ef] px-2.5 py-1 rounded-md bg-[#262a34] border border-[#353943] whitespace-nowrap"
             >
               Staging
             </button>
             <button
               type="button"
               onClick={() => setShowQueueDrawer(true)}
-              aria-label="Open movement queue"
-              className="flex items-center gap-1 font-metric text-xs text-[#4edea3] font-bold px-2.5 py-1 rounded-full bg-[#4edea3]/10 border border-[#4edea3]/30 hover:bg-[#4edea3]/20 active:scale-95 transition-all"
+              aria-label="Open exercise list"
+              className="flex items-center gap-1 font-metric text-[11px] text-[#4edea3] font-bold px-2.5 py-1 rounded-full bg-[#4edea3]/10 border border-[#4edea3]/30 hover:bg-[#4edea3]/20 active:scale-95 transition-all whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-[15px]">queue_music</span>
+              <span className="material-symbols-outlined text-[15px]">format_list_numbered</span>
               <span>
-                {currentExIndex + 1}/{exercises.length}
+                {currentExIndex + 1}/{exercises.length} List
               </span>
             </button>
           </div>
         </div>
-        <div className="w-full h-1.5 bg-[#31353f] rounded-full overflow-hidden mt-1">
+        <div className="w-full h-1.5 bg-[#31353f] rounded-full overflow-hidden mt-0.5">
           <div
             className="h-full bg-[#4edea3] rounded-full transition-all duration-300"
             style={{ width: `${Math.max(progressPct, 4)}%` }}
@@ -162,59 +169,61 @@ export default function ActiveSetHUD({
       </div>
 
       {/* Rest Timer */}
-      <div className="sticky top-hud z-30 flex items-center justify-between bg-[#262a34]/95 backdrop-blur-md px-4 py-3 rounded-xl border border-[#353943]/40 shadow-lg">
-        <div className="flex items-center gap-3">
-          <div
-            className={`flex items-center justify-center w-9 h-9 rounded-full ${
-              isTimerRunning ? 'bg-[#4edea3]/20 text-[#4edea3] animate-pulse' : 'bg-[#353943] text-[#bbcabf]'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[20px]">
-              {isTimerRunning ? 'timer' : 'timer_off'}
-            </span>
-          </div>
-          <div className="flex flex-col">
-            <div className="flex items-center gap-2">
-              <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
-                {isTimerRunning ? 'Rest Countdown' : 'Rest Timer'}
-              </span>
-              <button
-                type="button"
-                onClick={onToggleAutoStartRest}
-                className={`font-metric text-[9px] px-1.5 py-0.5 rounded border uppercase font-bold ${
-                  autoStartRest
-                    ? 'bg-[#4edea3]/15 text-[#4edea3] border-[#4edea3]/30'
-                    : 'bg-[#181b25] text-[#86948a] border-[#353943]'
-                }`}
-              >
-                Auto {autoStartRest ? 'ON' : 'OFF'}
-              </button>
-            </div>
-            <span
-              className={`font-metric text-[22px] font-bold leading-tight ${
-                isTimerRunning ? 'text-[#4edea3]' : 'text-[#dfe2ef]'
+      <div className="sticky top-hud z-30 flex flex-col gap-2.5 bg-[#262a34]/95 backdrop-blur-md px-4 py-3 rounded-xl border border-[#353943]/40 shadow-lg">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`flex items-center justify-center w-9 h-9 rounded-full shrink-0 ${
+                isTimerRunning ? 'bg-[#4edea3]/20 text-[#4edea3] animate-pulse' : 'bg-[#353943] text-[#bbcabf]'
               }`}
             >
-              {formatTimer(restSeconds)}
-            </span>
+              <span className="material-symbols-outlined text-[20px]">
+                {isTimerRunning ? 'timer' : 'timer_off'}
+              </span>
+            </div>
+            <div className="flex flex-col min-w-0">
+              <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider whitespace-nowrap">
+                {isTimerRunning ? 'Rest Countdown' : 'Rest Timer'}
+              </span>
+              <span
+                className={`font-metric text-[22px] font-bold leading-tight whitespace-nowrap ${
+                  isTimerRunning ? 'text-[#4edea3]' : 'text-[#dfe2ef]'
+                }`}
+              >
+                {formatTimer(restSeconds)}
+              </span>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={onToggleAutoStartRest}
+            className={`font-metric text-[10px] px-2.5 py-1 rounded-full border uppercase font-bold whitespace-nowrap shrink-0 transition-colors ${
+              autoStartRest
+                ? 'bg-[#4edea3]/15 text-[#4edea3] border-[#4edea3]/35'
+                : 'bg-[#181b25] text-[#86948a] border-[#353943]'
+            }`}
+          >
+            Auto: {autoStartRest ? 'ON' : 'OFF'}
+          </button>
         </div>
-        <div className="flex items-center gap-1.5">
+
+        <div className="flex items-center gap-2 pt-2 border-t border-[#353943]/50">
           <button
             type="button"
             onClick={onToggleTimer}
-            className={`h-9 px-3 rounded-lg font-metric text-xs font-bold transition-all active:scale-95 ${
+            className={`flex-1 h-9 px-3 rounded-lg font-metric text-xs font-bold transition-all active:scale-95 whitespace-nowrap ${
               isTimerRunning
                 ? 'bg-[#ffb95f]/20 text-[#ffb95f] border border-[#ffb95f]/30'
                 : 'bg-[#4edea3] text-[#003824] shadow-sm'
             }`}
           >
-            {isTimerRunning ? 'Pause' : 'Start'}
+            {isTimerRunning ? 'Pause' : 'Start Rest'}
           </button>
           <button
             type="button"
             onClick={() => onAddRestTime(30)}
-            className="h-9 px-2.5 rounded-lg bg-[#353943] text-[#dfe2ef] font-metric text-xs font-semibold active:scale-95 transition-all hover:bg-[#31353f]"
+            className="h-9 px-3.5 rounded-lg bg-[#353943] text-[#dfe2ef] font-metric text-xs font-semibold active:scale-95 transition-all hover:bg-[#31353f] whitespace-nowrap"
           >
             +30s
           </button>
@@ -222,7 +231,7 @@ export default function ActiveSetHUD({
             type="button"
             onClick={onResetTimer}
             aria-label="Reset timer"
-            className="flex items-center justify-center w-9 h-9 rounded-lg bg-[#353943] text-[#bbcabf] hover:text-[#dfe2ef] active:scale-95 transition-all"
+            className="flex items-center justify-center w-9 h-9 rounded-lg bg-[#353943] text-[#bbcabf] hover:text-[#dfe2ef] active:scale-95 transition-all shrink-0"
           >
             <span className="material-symbols-outlined text-[18px]">restart_alt</span>
           </button>
@@ -311,7 +320,7 @@ export default function ActiveSetHUD({
                         {s.weight_kg} kg × {s.reps} reps
                       </span>
                       <span className="font-metric text-[10px] text-[#4edea3]">
-                        RPE {s.rpe} • Logged
+                        {getEffortLabel(s.rpe)} • Logged
                       </span>
                     </div>
                   </div>
@@ -361,10 +370,10 @@ export default function ActiveSetHUD({
                     <select
                       value={editRpe}
                       onChange={(e) => setEditRpe(Number(e.target.value))}
-                      aria-label="Edit RPE"
+                      aria-label="Edit Effort"
                       className="h-8 px-2 rounded bg-[#0f131c] border border-[#353943] font-metric text-[11px] text-[#dfe2ef]"
                     >
-                      {RPE_OPTIONS.map((opt) => (
+                      {EFFORT_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>
@@ -397,54 +406,40 @@ export default function ActiveSetHUD({
                 </span>
               </div>
 
-              {/* Weight & Reps Input Matrix */}
-              <div className="flex flex-col gap-2.5">
-                <div className="flex flex-col gap-1">
-                  <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
-                    Weight (kg) • ±1.25 / ±2.5
-                  </span>
-                  <div className="flex items-center justify-between gap-1 bg-[#181b25] rounded-lg p-1.5 border border-[#353943]">
-                    <button
-                      type="button"
-                      onClick={() => onSetWeight((prev) => Math.max(0, Number((prev - 2.5).toFixed(2))))}
-                      className="h-8 px-2 rounded bg-[#262a34] text-[#dfe2ef] font-metric font-bold text-xs active:scale-90"
-                    >
-                      -2.5
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSetWeight((prev) => Math.max(0, Number((prev - 1.25).toFixed(2))))}
-                      className="h-8 px-2 rounded bg-[#262a34] text-[#bbcabf] font-metric font-semibold text-xs active:scale-90"
-                    >
-                      -1.25
-                    </button>
-                    <input
-                      type="number"
-                      step="0.25"
-                      min="0"
-                      value={weight}
-                      onChange={(e) => onSetWeight(() => Math.max(0, Number(e.target.value) || 0))}
-                      aria-label="Weight in kilograms"
-                      className="w-16 text-center bg-transparent font-metric text-lg font-bold text-[#dfe2ef] outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => onSetWeight((prev) => Number((prev + 1.25).toFixed(2)))}
-                      className="h-8 px-2 rounded bg-[#262a34] text-[#bbcabf] font-metric font-semibold text-xs active:scale-90"
-                    >
-                      +1.25
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onSetWeight((prev) => Number((prev + 2.5).toFixed(2)))}
-                      className="h-8 px-2 rounded bg-[#262a34] text-[#dfe2ef] font-metric font-bold text-xs active:scale-90"
-                    >
-                      +2.5
-                    </button>
-                  </div>
-                </div>
-
+              {/* Weight & Reps 2-Column Stepper + Full-Width Effort Selector */}
+              <div className="flex flex-col gap-3">
                 <div className="grid grid-cols-2 gap-2.5">
+                  <div className="flex flex-col gap-1">
+                    <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
+                      WEIGHT (KG)
+                    </span>
+                    <div className="flex items-center justify-between bg-[#181b25] rounded-lg p-1.5 border border-[#353943]">
+                      <button
+                        type="button"
+                        onClick={() => onSetWeight((prev) => Math.max(0, Number((prev - 2.5).toFixed(2))))}
+                        className="h-8 px-2 rounded bg-[#262a34] text-[#dfe2ef] font-metric font-bold text-xs active:scale-90 shrink-0"
+                      >
+                        -2.5
+                      </button>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        value={weight}
+                        onChange={(e) => onSetWeight(() => Math.max(0, Number(e.target.value) || 0))}
+                        aria-label="Weight in kilograms"
+                        className="w-12 text-center bg-transparent font-metric text-lg font-bold text-[#dfe2ef] outline-none min-w-0"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => onSetWeight((prev) => Number((prev + 2.5).toFixed(2)))}
+                        className="h-8 px-2 rounded bg-[#262a34] text-[#dfe2ef] font-metric font-bold text-xs active:scale-90 shrink-0"
+                      >
+                        +2.5
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="flex flex-col gap-1">
                     <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
                       Reps
@@ -453,7 +448,7 @@ export default function ActiveSetHUD({
                       <button
                         type="button"
                         onClick={() => onSetReps((prev) => Math.max(1, prev - 1))}
-                        className="w-8 h-8 rounded bg-[#262a34] text-[#dfe2ef] font-bold text-lg flex items-center justify-center active:scale-90"
+                        className="w-8 h-8 rounded bg-[#262a34] text-[#dfe2ef] font-bold text-lg flex items-center justify-center active:scale-90 shrink-0"
                       >
                         -
                       </button>
@@ -464,44 +459,44 @@ export default function ActiveSetHUD({
                         value={reps}
                         onChange={(e) => onSetReps(() => Math.max(1, Math.round(Number(e.target.value) || 1)))}
                         aria-label="Reps completed"
-                        className="w-12 text-center bg-transparent font-metric text-lg font-bold text-[#dfe2ef] outline-none"
+                        className="w-12 text-center bg-transparent font-metric text-lg font-bold text-[#dfe2ef] outline-none min-w-0"
                       />
                       <button
                         type="button"
                         onClick={() => onSetReps((prev) => prev + 1)}
-                        className="w-8 h-8 rounded bg-[#262a34] text-[#dfe2ef] font-bold text-lg flex items-center justify-center active:scale-90"
+                        className="w-8 h-8 rounded bg-[#262a34] text-[#dfe2ef] font-bold text-lg flex items-center justify-center active:scale-90 shrink-0"
                       >
                         +
                       </button>
                     </div>
                   </div>
+                </div>
 
-                  {/* Quick RIR / RPE Selector */}
-                  <div className="flex flex-col gap-1">
-                    <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
-                      Effort (RPE)
-                    </span>
-                    <div className="grid grid-cols-3 gap-1 h-[46px] bg-[#181b25] rounded-lg p-1 border border-[#353943]">
-                      {RPE_OPTIONS.map((opt) => {
-                        const active = Math.abs(rpe - opt.value) < 0.25;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => onSetRpe(opt.value)}
-                            className={`rounded font-metric text-[9px] font-bold leading-tight px-1 transition-all ${
-                              active
-                                ? opt.value >= 9.5
-                                  ? 'bg-[#ffb95f] text-[#281800]'
-                                  : 'bg-[#4edea3] text-[#003824]'
-                                : 'text-[#bbcabf] hover:text-[#dfe2ef]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                {/* Full-Width Plain-English Effort Selector */}
+                <div className="flex flex-col gap-1">
+                  <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
+                    Effort
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5 bg-[#181b25] rounded-lg p-1 border border-[#353943]">
+                    {EFFORT_OPTIONS.map((opt) => {
+                      const active = Math.abs(rpe - opt.value) < 0.25;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => onSetRpe(opt.value)}
+                          className={`h-9 rounded-md font-metric text-xs font-bold transition-all ${
+                            active
+                              ? opt.value >= 9.5
+                                ? 'bg-[#ffb95f] text-[#281800]'
+                                : 'bg-[#4edea3] text-[#003824]'
+                              : 'text-[#bbcabf] hover:text-[#dfe2ef]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -586,9 +581,9 @@ export default function ActiveSetHUD({
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#4edea3]">queue_music</span>
+                <span className="material-symbols-outlined text-[#4edea3]">format_list_numbered</span>
                 <div>
-                  <h3 className="font-headline text-base font-bold text-[#dfe2ef]">Movement Queue</h3>
+                  <h3 className="font-headline text-base font-bold text-[#dfe2ef]">Exercise List</h3>
                   <span className="font-metric text-[10px] text-[#86948a]">
                     {allCompletedSets.length}/{totalPrescribedSets} sets complete • Reorder or jump to any movement
                   </span>

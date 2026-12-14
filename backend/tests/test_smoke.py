@@ -531,6 +531,173 @@ class BackendSmokeTests(unittest.TestCase):
         mock_sb.auth.get_user.assert_not_called()
         self.assertNotIn("user_api_keys", queried_tables)
 
+    def test_universal_equipment_multi_user_isolation(self):
+        from unittest.mock import patch
+        from services.equipment_service import get_merged_user_equipment, get_user_enabled_equipment
+
+        catalog_rows = [
+            {"equipment_tag": "dumbbells", "category": "free_weights", "display_name": "Dumbbells"},
+            {"equipment_tag": "hack_squat", "category": "machines", "display_name": "Hack Squat Machine"},
+        ]
+        user_eq_rows = [
+            {"user_id": "user-a", "equipment_tag": "dumbbells", "is_available": True},
+            {"user_id": "user-b", "equipment_tag": "dumbbells", "is_available": True},
+        ]
+
+        class InMemQuery:
+            def __init__(self, table_name: str):
+                self.table_name = table_name
+                self._op = "select"
+                self._filters = {}
+                self._payload = None
+
+            def select(self, *_):
+                return self
+
+            def eq(self, col, val):
+                self._filters[col] = val
+                return self
+
+            def order(self, *_):
+                return self
+
+            def limit(self, *_):
+                return self
+
+            def maybe_single(self):
+                self._single = True
+                return self
+
+            def upsert(self, payload, **_):
+                self._op = "upsert"
+                self._payload = payload
+                return self
+
+            def execute(self):
+                resp = MagicMock()
+                if self._op == "upsert":
+                    rows = self._payload if isinstance(self._payload, list) else [self._payload]
+                    target = catalog_rows if self.table_name == "equipment_catalog" else user_eq_rows
+                    key_cols = ("equipment_tag",) if self.table_name == "equipment_catalog" else ("user_id", "equipment_tag")
+                    for r in rows:
+                        target[:] = [
+                            existing for existing in target
+                            if not all(existing.get(k) == r.get(k) for k in key_cols)
+                        ]
+                        target.append(dict(r))
+                    resp.data = rows
+                    return resp
+
+                if self.table_name == "equipment_catalog":
+                    data = [
+                        r for r in catalog_rows
+                        if all(r.get(k) == v for k, v in self._filters.items())
+                    ]
+                    resp.data = (data[0] if data else None) if getattr(self, "_single", False) else data
+                    return resp
+
+                data = []
+                for r in user_eq_rows:
+                    if all(r.get(k) == v for k, v in self._filters.items()):
+                        enriched = dict(r)
+                        cat = next((c for c in catalog_rows if c["equipment_tag"] == r["equipment_tag"]), None)
+                        if cat:
+                            enriched["equipment_catalog"] = cat
+                        data.append(enriched)
+                resp.data = data
+                return resp
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = lambda name: InMemQuery(name)
+
+        client = TestClient(web_app)
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="user-a", email="a@example.com", role="athlete"
+        )
+        with patch("routers.equipment.get_supabase", return_value=mock_sb):
+            save_resp = client.post(
+                "/api/equipment",
+                json={
+                    "equipment_tag": "pendulum_squat",
+                    "category": "machines",
+                    "display_name": "Pendulum Squat",
+                    "is_available": True,
+                },
+            )
+        self.assertEqual(save_resp.status_code, 200)
+        self.assertTrue(any(c["equipment_tag"] == "pendulum_squat" for c in catalog_rows))
+
+        # Account B sees pendulum_squat in universal catalog with is_available=False & in_user_gym=False
+        merged_b = get_merged_user_equipment(mock_sb, "user-b")
+        pendulum_b = next(i for i in merged_b if i["equipment_tag"] == "pendulum_squat")
+        self.assertFalse(pendulum_b["is_available"])
+        self.assertFalse(pendulum_b["in_user_gym"])
+
+        # Account B's Coach AI context strictly excludes Account A's pendulum_squat
+        enabled_b = get_user_enabled_equipment(mock_sb, "user-b")
+        self.assertEqual([e["equipment_tag"] for e in enabled_b], ["dumbbells"])
+
+    def test_search_disambiguate_does_not_persist_unselected_candidates(self):
+        from unittest.mock import patch
+
+        writes = []
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            tbl.select.return_value.execute.return_value.data = []
+            tbl.upsert.side_effect = lambda *args, **kwargs: writes.append((name, "upsert"))
+            tbl.insert.side_effect = lambda *args, **kwargs: writes.append((name, "insert"))
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="user-a", email="a@example.com", role="athlete"
+        )
+        client = TestClient(web_app)
+        with patch("routers.equipment.get_supabase", return_value=mock_sb), patch(
+            "routers.equipment.has_gemini_key", return_value=False
+        ):
+            resp = client.post("/api/equipment/search-disambiguate", json={"query": "chest press"})
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertGreaterEqual(len(resp.json()["candidates"]), 1)
+        self.assertEqual(writes, [])
+
+    def test_resolve_single_exercise_respects_disabled_machine_tag(self):
+        import asyncio
+        from unittest.mock import patch
+        from services.plan_translator import resolve_single_exercise
+
+        machine_ex = {
+            "id": "33333333-3333-3333-3333-333333333333",
+            "canonical_name": "Selectorized Chest Press",
+            "primary_muscle": "Chest",
+            "equipment_tag": "machine",
+        }
+        dumbbells_ex = {
+            "id": "44444444-4444-4444-4444-444444444444",
+            "canonical_name": "Dumbbell Bench Press",
+            "primary_muscle": "Chest",
+            "equipment_tag": "dumbbells",
+        }
+        mock_sb = MagicMock()
+        with patch("services.plan_translator.has_gemini_key", return_value=False):
+            matched, source = asyncio.run(
+                resolve_single_exercise(
+                    supabase=mock_sb,
+                    query="Selectorized Chest Press",
+                    all_exercises=[dumbbells_ex, machine_ex],
+                    alias_map={"selectorized chest press": machine_ex},
+                    available_equipment_tags={"dumbbells"},
+                    allow_create=False,
+                )
+            )
+        # Should NOT return machine_ex via alias_cache bypass when "machine" is disabled
+        self.assertNotEqual(source, "alias_cache")
+        self.assertEqual(matched["canonical_name"], "Dumbbell Bench Press")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
