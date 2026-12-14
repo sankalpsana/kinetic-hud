@@ -18,6 +18,20 @@ interface StagingListProps {
   onStartWorkout: () => void;
 }
 
+function formatStabilityLabel(tier?: string): string {
+  const t = (tier || 'S').toUpperCase();
+  if (t === 'S' || t === 'A') return 'High Stability';
+  if (t === 'B') return 'Moderate Stability';
+  return 'Free-Motion';
+}
+
+function formatBiasLabel(profile?: string): string {
+  const p = (profile || 'lengthened').toLowerCase();
+  if (p === 'shortened') return 'Peak Squeeze';
+  if (p === 'even') return 'Even Tension';
+  return 'Deep Stretch';
+}
+
 export default function StagingList({
   splitName,
   focusSubtitle,
@@ -42,7 +56,7 @@ export default function StagingList({
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-[#4edea3] text-[18px]">psychology</span>
             <span className="font-metric text-[10px] text-[#4edea3] uppercase tracking-widest font-bold">
-              Coach AI • Personalized Rationale
+              Coach Notes • Today&apos;s Rationale
             </span>
           </div>
           <p className="font-body text-[13px] text-[#dfe2ef] leading-relaxed">
@@ -60,7 +74,7 @@ export default function StagingList({
       <div className="flex flex-col gap-2 bg-[#1c1f29] rounded-xl p-4 border border-[#1F2937] shadow-sm">
         <div className="flex items-center justify-between">
           <span className="font-metric text-[10px] text-[#4edea3] tracking-widest uppercase font-bold px-2 py-0.5 rounded bg-[#4edea3]/10 border border-[#4edea3]/20">
-            ● STAGE 1 • HYPERTROPHY STAGING
+            Today&apos;s Workout Plan
           </span>
           <span className="font-metric text-xs text-[#bbcabf]">{exercises.length} MOVEMENTS</span>
         </div>
@@ -69,7 +83,7 @@ export default function StagingList({
         <div className="flex items-center gap-2 mt-1 pt-2 border-t border-[#262a34]">
           <span className="material-symbols-outlined text-[16px] text-[#4edea3]">science</span>
           <span className="font-body text-[12px] text-[#bbcabf]">
-            Strictly 2–3 hard sets per exercise at 0–2 RIR • Zero junk volume
+            2–3 focused sets per exercise • No wasted reps
           </span>
         </div>
       </div>
@@ -159,11 +173,11 @@ export default function StagingList({
                       : `0/${ex.sets} pending`}
                   </span>
                 )}
-                <span className="font-metric text-[10px] font-bold px-2 py-0.5 rounded bg-[#4edea3]/10 text-[#4edea3] border border-[#4edea3]/20">
-                  TIER {ex.stability_tier || 'S'} (STABILITY)
+                <span className="font-metric text-[10px] font-bold px-2 py-0.5 rounded bg-[#4edea3]/10 text-[#4edea3] border border-[#4edea3]/20 uppercase">
+                  {formatStabilityLabel(ex.stability_tier)}
                 </span>
                 <span className="font-metric text-[10px] font-bold px-2 py-0.5 rounded bg-[#93c5fd]/10 text-[#93c5fd] border border-[#93c5fd]/20 uppercase">
-                  {ex.resistance_profile || 'lengthened'} BIAS
+                  {formatBiasLabel(ex.resistance_profile)}
                 </span>
                 {ex.target_division && (
                   <span className="font-metric text-[10px] font-medium px-2 py-0.5 rounded bg-[#353943] text-[#bbcabf] uppercase">

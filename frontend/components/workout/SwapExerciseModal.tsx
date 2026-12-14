@@ -48,7 +48,7 @@ export default function SwapExerciseModal({
         </div>
 
         <p className="font-body text-[13px] text-[#86948a]">
-          Type any gym movement or machine name. Match-or-Create resolves canonical exercises or synthesizes a verified visual entry.
+          Search any exercise or machine to swap it in with form demos and saved weights.
         </p>
 
         <div className="flex gap-2">
@@ -77,12 +77,12 @@ export default function SwapExerciseModal({
                 {matchResult.canonical_name}
               </span>
               <span className="font-metric text-[10px] text-[#bbcabf] bg-[#262a34] px-2 py-0.5 rounded shrink-0">
-                {matchResult.source} ({matchResult.latency_ms}ms)
+                Found Match
               </span>
             </div>
             {matchResult.source === 'ai_synthesized' && (
               <span className="font-metric text-[10px] text-[#ffb95f]">
-                New movement synthesized with Vision-matched GIF (queued for reviewer audit)
+                Added new exercise with a matched form demo
               </span>
             )}
             <button

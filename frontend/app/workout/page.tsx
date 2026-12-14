@@ -629,7 +629,7 @@ function WorkoutContent() {
           rest_seconds: Number(matchEx.rest_default_seconds || target.rest_seconds || 120),
           verification_status: matchEx.verification_status || 'verified',
           created_by_ai: Boolean(matchEx.created_by_ai),
-          substitution_applied: `Match-or-Create via ${swapMatchResult.source} (${swapMatchResult.latency_ms}ms)`,
+          substitution_applied: 'Swapped in',
         };
       }
       return updated;
@@ -707,9 +707,9 @@ function WorkoutContent() {
             <div className="w-8 h-8 border-2 border-[#4edea3] border-t-transparent rounded-full animate-spin" />
             <span className="font-metric text-xs text-[#86948a] tracking-wider uppercase text-center">
               {modeParam === 'translate'
-                ? 'Translating Plan via Match-or-Create & Vision AI...'
+                ? 'Building Workout Cards...'
                 : isExplicitLaunch
-                ? 'Coach AI Assembling Personalized Routine...'
+                ? 'Building Your Workout...'
                 : 'Restoring Active Session...'}
             </span>
           </div>

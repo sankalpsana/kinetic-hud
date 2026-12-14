@@ -234,6 +234,42 @@ def ensure_catalog_entry(
     return payload
 
 
+def _is_equipment_initialized(supabase: Client, user_id: str) -> Optional[bool]:
+    """Return True/False when user_profiles.equipment_initialized is readable, else None."""
+    try:
+        res = (
+            supabase.table("user_profiles")
+            .select("equipment_initialized")
+            .eq("user_id", user_id)
+            .maybe_single()
+            .execute()
+        )
+        if res and isinstance(res.data, dict) and "equipment_initialized" in res.data:
+            return bool(res.data["equipment_initialized"])
+    except Exception:
+        return None
+    return None
+
+
+def mark_equipment_initialized(supabase: Client, user_id: str) -> None:
+    """Persist equipment_initialized=True on user_profiles so empty gyms aren't re-seeded."""
+    try:
+        upd = (
+            supabase.table("user_profiles")
+            .update({"equipment_initialized": True})
+            .eq("user_id", user_id)
+            .execute()
+        )
+        if not getattr(upd, "data", None):
+            supabase.table("user_profiles").upsert(
+                {"user_id": user_id, "equipment_initialized": True},
+                on_conflict="user_id",
+            ).execute()
+    except Exception:
+        # Safe no-op if migration 20261214_equipment_initialized_flag hasn't been applied yet
+        pass
+
+
 def _seed_starter_catalog_and_user(supabase: Client, user_id: str) -> List[Dict[str, Any]]:
     now_iso = datetime.now(timezone.utc).isoformat()
     catalog_rows = [
@@ -275,6 +311,7 @@ def _seed_starter_catalog_and_user(supabase: Client, user_id: str) -> List[Dict[
         ).execute()
     except Exception as exc:
         print(f"User starter equipment seed note for {user_id}: {exc}")
+    mark_equipment_initialized(supabase, user_id)
     return starter_selections
 
 
@@ -287,8 +324,11 @@ def get_merged_user_equipment(supabase: Client, user_id: str) -> List[Dict[str, 
         .execute()
     )
     selections = sel_res.data if isinstance(sel_res.data, list) else []
-    if not selections:
+    initialized = _is_equipment_initialized(supabase, user_id)
+    if not selections and initialized is not True:
         selections = _seed_starter_catalog_and_user(supabase, user_id)
+    elif selections and initialized is False:
+        mark_equipment_initialized(supabase, user_id)
 
     sel_map = {
         str(s["equipment_tag"]).lower(): s
@@ -347,8 +387,11 @@ def get_user_enabled_equipment(supabase: Client, user_id: str) -> List[Dict[str,
         .execute()
     )
     has_any_rows = isinstance(check_res.data, list) and len(check_res.data) > 0
-    if not has_any_rows and isinstance(check_res.data, list):
+    initialized = _is_equipment_initialized(supabase, user_id)
+    if not has_any_rows and isinstance(check_res.data, list) and initialized is not True:
         _seed_starter_catalog_and_user(supabase, user_id)
+    elif has_any_rows and initialized is False:
+        mark_equipment_initialized(supabase, user_id)
 
     try:
         eq_res = (
@@ -395,3 +438,19 @@ def get_user_enabled_equipment(supabase: Client, user_id: str) -> List[Dict[str,
             }
         )
     return enabled
+
+
+def remove_user_equipment_item(supabase: Client, user_id: str, equipment_tag: str) -> str:
+    """Delete (user_id, equipment_tag) from user_equipment without removing shared catalog entry."""
+    tag = normalize_equipment_tag(equipment_tag)
+    if not tag:
+        raise ValueError("Invalid equipment_tag")
+    mark_equipment_initialized(supabase, user_id)
+    (
+        supabase.table("user_equipment")
+        .delete()
+        .eq("user_id", user_id)
+        .eq("equipment_tag", tag)
+        .execute()
+    )
+    return tag

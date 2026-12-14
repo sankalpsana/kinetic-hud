@@ -417,7 +417,7 @@ function SummaryContent() {
                     No Completed Recap Yet
                   </h2>
                   <p className="font-body text-xs text-[#86948a] max-w-xs">
-                    Finish a workout session to view double-progression verdicts and supercompensation timers.
+                    Finish a workout to see weight progression goals and muscle recovery times.
                   </p>
                   <button
                     type="button"

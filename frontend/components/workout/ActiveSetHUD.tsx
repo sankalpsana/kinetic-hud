@@ -44,6 +44,20 @@ interface ActiveSetHUDProps {
   onFinishSession: () => void;
 }
 
+function formatStabilityLabel(tier?: string): string {
+  const t = (tier || 'S').toUpperCase();
+  if (t === 'S' || t === 'A') return 'High Stability';
+  if (t === 'B') return 'Moderate Stability';
+  return 'Free-Motion';
+}
+
+function formatBiasLabel(profile?: string): string {
+  const p = (profile || 'lengthened').toLowerCase();
+  if (p === 'shortened') return 'Peak Squeeze';
+  if (p === 'even') return 'Even Tension';
+  return 'Deep Stretch';
+}
+
 const EFFORT_OPTIONS = [
   { value: 7.5, label: 'Easy' },
   { value: 8.5, label: 'Solid' },
@@ -137,7 +151,7 @@ export default function ActiveSetHUD({
         </span>
         <div className="flex items-center justify-between gap-2">
           <span className="font-body text-[12px] text-[#bbcabf] truncate min-w-0">
-            {currentExercise.primary_muscle} • Tier {currentExercise.stability_tier || 'S'}
+            {currentExercise.primary_muscle} • {formatStabilityLabel(currentExercise.stability_tier)}
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -260,7 +274,7 @@ export default function ActiveSetHUD({
               {currentExercise.target_weight_kg} kg
             </span>
             <span className="font-metric text-[10px] text-[#93c5fd] uppercase font-semibold px-2 py-0.5 rounded bg-[#93c5fd]/10">
-              {currentExercise.resistance_profile || 'lengthened'}
+              {formatBiasLabel(currentExercise.resistance_profile)}
             </span>
             {currentExercise.tempo_recommendation && (
               <span className="font-metric text-[10px] text-[#ffb95f] uppercase font-semibold px-2 py-0.5 rounded bg-[#ffb95f]/10 border border-[#ffb95f]/20">

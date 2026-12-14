@@ -698,6 +698,147 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertNotEqual(source, "alias_cache")
         self.assertEqual(matched["canonical_name"], "Dumbbell Bench Press")
 
+    def test_delete_equipment_and_prevent_reseed_when_initialized(self):
+        from unittest.mock import patch
+        from services.equipment_service import get_merged_user_equipment, get_user_enabled_equipment
+
+        catalog_rows = [
+            {"equipment_tag": "barbell", "category": "free_weights", "display_name": "Barbell & Plates"},
+            {"equipment_tag": "pendulum_squat", "category": "machines", "display_name": "Pendulum Squat"},
+        ]
+        user_eq_rows = [
+            {"user_id": "user-del", "equipment_tag": "pendulum_squat", "is_available": True},
+        ]
+        profiles = {
+            "user-del": {"user_id": "user-del", "equipment_initialized": True},
+        }
+
+        class InMemDb:
+            def __init__(self, table_name: str):
+                self.table_name = table_name
+                self._op = "select"
+                self._filters = {}
+                self._payload = None
+                self._single = False
+
+            def select(self, *_):
+                return self
+
+            def eq(self, col, val):
+                self._filters[col] = val
+                return self
+
+            def order(self, *_):
+                return self
+
+            def limit(self, *_):
+                return self
+
+            def maybe_single(self):
+                self._single = True
+                return self
+
+            def upsert(self, payload, **_):
+                self._op = "upsert"
+                self._payload = payload
+                return self
+
+            def update(self, payload):
+                self._op = "update"
+                self._payload = payload
+                return self
+
+            def delete(self):
+                self._op = "delete"
+                return self
+
+            def execute(self):
+                resp = MagicMock()
+                if self.table_name == "user_profiles":
+                    uid = self._filters.get("user_id")
+                    if self._op == "update":
+                        if uid in profiles:
+                            profiles[uid].update(self._payload)
+                            resp.data = [profiles[uid]]
+                        else:
+                            resp.data = []
+                        return resp
+                    if self._op == "upsert":
+                        p = self._payload
+                        profiles.setdefault(p["user_id"], {}).update(p)
+                        resp.data = [profiles[p["user_id"]]]
+                        return resp
+                    row = profiles.get(uid)
+                    resp.data = row if self._single else ([row] if row else [])
+                    return resp
+
+                if self.table_name == "equipment_catalog":
+                    if self._op == "upsert":
+                        rows = self._payload if isinstance(self._payload, list) else [self._payload]
+                        for r in rows:
+                            if not any(c["equipment_tag"] == r["equipment_tag"] for c in catalog_rows):
+                                catalog_rows.append(dict(r))
+                        resp.data = rows
+                        return resp
+                    data = [r for r in catalog_rows if all(r.get(k) == v for k, v in self._filters.items())]
+                    resp.data = (data[0] if data else None) if self._single else data
+                    return resp
+
+                if self.table_name == "user_equipment":
+                    if self._op == "delete":
+                        user_eq_rows[:] = [
+                            r for r in user_eq_rows
+                            if not all(r.get(k) == v for k, v in self._filters.items())
+                        ]
+                        resp.data = []
+                        return resp
+                    if self._op == "upsert":
+                        rows = self._payload if isinstance(self._payload, list) else [self._payload]
+                        for r in rows:
+                            user_eq_rows[:] = [
+                                ex for ex in user_eq_rows
+                                if not (ex.get("user_id") == r.get("user_id") and ex.get("equipment_tag") == r.get("equipment_tag"))
+                            ]
+                            user_eq_rows.append(dict(r))
+                        resp.data = rows
+                        return resp
+                    data = []
+                    for r in user_eq_rows:
+                        if all(r.get(k) == v for k, v in self._filters.items()):
+                            enriched = dict(r)
+                            cat = next((c for c in catalog_rows if c["equipment_tag"] == r["equipment_tag"]), None)
+                            if cat:
+                                enriched["equipment_catalog"] = cat
+                            data.append(enriched)
+                    resp.data = data
+                    return resp
+
+                resp.data = []
+                return resp
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = lambda name: InMemDb(name)
+
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="user-del", email="del@example.com", role="athlete"
+        )
+        client = TestClient(web_app)
+        with patch("routers.equipment.get_supabase", return_value=mock_sb):
+            del_resp = client.delete("/api/equipment/pendulum_squat")
+
+        self.assertEqual(del_resp.status_code, 200)
+        self.assertTrue(del_resp.json()["removed"])
+        # Deleted from user_equipment while shared catalog row remains intact
+        self.assertEqual(user_eq_rows, [])
+        self.assertTrue(any(c["equipment_tag"] == "pendulum_squat" for c in catalog_rows))
+
+        # Reloading merged/enabled gear MUST NOT re-seed starter defaults because equipment_initialized is True
+        merged = get_merged_user_equipment(mock_sb, "user-del")
+        self.assertEqual(user_eq_rows, [])
+        self.assertTrue(all(not item["in_user_gym"] and not item["is_available"] for item in merged))
+        enabled = get_user_enabled_equipment(mock_sb, "user-del")
+        self.assertEqual(enabled, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

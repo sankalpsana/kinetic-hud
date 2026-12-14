@@ -105,17 +105,17 @@ export default function ReadinessPage() {
   const getEnergyFeedback = () => {
     switch (energyScore) {
       case 1:
-        return 'Low Energy • Deload Protocol (Volume -30%)';
+        return 'Low Energy • Lighter Recovery Workout (-30% sets)';
       case 2:
-        return 'Fair Energy • Moderate Volume & Controlled RPE';
+        return 'Fair Energy • Moderate Volume & Controlled Pace';
       case 3:
-        return 'Good Energy • Standard Hypertrophy Target';
+        return 'Good Energy • Standard Muscle-Building Workout';
       case 4:
         return 'High Energy • Normal Intensity Target';
       case 5:
-        return 'Peak Energy • Overdrive Protocol (PR Attempt Ready)';
+        return 'Peak Energy • Push for Personal Records';
       default:
-        return 'Standard Protocol';
+        return 'Standard Workout';
     }
   };
 
@@ -124,26 +124,26 @@ export default function ReadinessPage() {
     const textLower = sorenessText.toLowerCase();
 
     if (['back', 'spine', 'deadlift', 'lumbar'].some((k) => textLower.includes(k))) {
-      list.push('Spinal axial load swapped for chest-supported / machine variations');
+      list.push('Lower-back heavy lifts swapped for back-supported machines');
     }
     if (['shoulder', 'rotator', 'click', 'front delt'].some((k) => textLower.includes(k))) {
-      list.push('Overhead pressing substituted for scapular-plane neutral movements');
+      list.push('Overhead presses swapped for shoulder-friendly angles');
     }
     if (['knee', 'patella', 'squat'].some((k) => textLower.includes(k))) {
-      list.push('Knee-shearing deep squats swapped for joint-friendly alternatives');
+      list.push('Deep knee-heavy squats swapped for knee-friendly options');
     }
     if (['elbow', 'tricep', 'bicep'].some((k) => textLower.includes(k))) {
-      list.push('Joint-sparing cable variations with lengthened resistance profile active');
+      list.push('Swapped to joint-friendly cable exercises');
     }
 
     if (timeMinutes <= 35) {
-      list.push('Express protocol: 3–4 movements with 2 hard working sets');
+      list.push('Quick session: 3–4 exercises with 2 focused sets each');
     } else if (timeMinutes >= 75) {
-      list.push('Full 6–7 exercise protocol tailored to your profile & active gym gear');
+      list.push('Full 6–7 exercise workout tailored to your profile and gym gear');
     }
 
     if (list.length === 0) {
-      return `Coach AI targeting ${getExerciseCountBadge(timeMinutes)} across ${splitName} using your profile biometrics & gym gear.`;
+      return `Coach AI targeting ${getExerciseCountBadge(timeMinutes)} across ${splitName} using your profile & gym gear.`;
     }
     return list.join(' • ');
   };
@@ -242,14 +242,14 @@ export default function ReadinessPage() {
               <div className="inline-flex items-center gap-2 self-start px-2 py-0.5 rounded-full bg-[#262a34] text-[#4edea3] border border-[#3c4a42]/40">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3] animate-pulse"></span>
                 <span className="font-metric text-[10px] tracking-wider uppercase font-semibold">
-                  Pre-Lift Protocol
+                  Pre-Workout Check-In
                 </span>
               </div>
               <h1 className="font-headline text-[28px] font-bold tracking-tight text-[#dfe2ef]">
                 Daily Check-in
               </h1>
               <p className="font-body text-[14px] text-[#bbcabf]">
-                Personalized Coach AI check-in or paste your own routine for visual translation
+                Get an AI-tailored workout or paste your own plan to build interactive cards
               </p>
               {lastSessionInfo && (
                 <div className="flex items-center gap-2 mt-1 px-3 py-1.5 rounded-lg bg-[#181b25] border border-[#3c4a42]/40 text-[#4edea3] font-metric text-xs">
@@ -315,7 +315,7 @@ export default function ReadinessPage() {
                   </h2>
                 </div>
                 <p className="font-body text-[12px] text-[#bbcabf]">
-                  Enter any text workout plan. Match-or-Create converts each movement into verified visual HUD cards with weights, tempo, and Vision-matched GIFs.
+                  Paste any workout text and we&apos;ll turn each exercise into a step-by-step card with form demos and target weights.
                 </p>
                 <textarea
                   rows={6}
@@ -522,7 +522,7 @@ export default function ReadinessPage() {
               <div className="flex items-center gap-2 text-[#ffb95f]">
                 <span className="material-symbols-outlined text-[18px]">tune</span>
                 <span className="font-metric text-[11px] font-bold uppercase tracking-wider">
-                  Live Auto-Regulation Preview
+                  Today&apos;s Workout Plan Preview
                 </span>
               </div>
               <p className="font-body text-[13px] text-[#dfe2ef] leading-relaxed">{getAdjustmentPreview()}</p>
@@ -552,16 +552,14 @@ export default function ReadinessPage() {
                   <>
                     <span className="w-5 h-5 border-2 border-[#003824] border-t-transparent rounded-full animate-spin" />
                     <span className="text-sm uppercase tracking-wider">
-                      {plannerMode === 'translate'
-                        ? 'Translating Plan & Vision GIFs...'
-                        : 'Coach AI Assembling Routine...'}
+                      Building Your Workout...
                     </span>
                   </>
                 ) : (
                   <>
                     <span>
                       {plannerMode === 'translate'
-                        ? 'Translate Plan to Visual HUD'
+                        ? 'Build Workout from My Plan'
                         : `Start Workout • ${timeMinutes} Mins`}
                     </span>
                     <span className="material-symbols-outlined text-[20px]">arrow_forward</span>

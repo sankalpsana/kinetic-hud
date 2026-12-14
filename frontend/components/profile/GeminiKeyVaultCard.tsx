@@ -52,7 +52,7 @@ export default function GeminiKeyVaultCard({
       await api.deleteGeminiKey();
       onStatusChange(false, null);
       setShowInput(false);
-      setStatusMsg('Personal Gemini key removed. Reverted to shared fallback key.');
+      setStatusMsg('Personal Gemini key removed. Using app default key again.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to remove Gemini API key.');
     } finally {
@@ -81,7 +81,7 @@ export default function GeminiKeyVaultCard({
                 : 'bg-[#262a34] text-[#ffb95f] border-[#ffb95f]/40'
             }`}
           >
-            {hasKey ? `Active ••••${last4 || '****'}` : 'Shared Fallback'}
+            {hasKey ? `Active ••••${last4 || '****'}` : 'Using App Default'}
           </span>
           <span
             className={`material-symbols-outlined text-[18px] text-[#86948a] transition-transform ${
@@ -97,8 +97,8 @@ export default function GeminiKeyVaultCard({
         <div className="px-4 pb-4 pt-3 border-t border-[#1F2937] space-y-3">
           <p className="font-body text-xs text-[#bbcabf]">
             {hasKey
-              ? 'Your personal Gemini key is Fernet-encrypted at rest and powers routine generation & BIA photo scans without shared rate limits.'
-              : 'Optional encrypted vault (Hybrid BYOK) — uses your personal Gemini key when saved, or the shared server key otherwise.'}
+              ? 'Your personal Google Gemini API key is saved securely and powers workouts and body scan photos.'
+              : 'Optional: Use your own Google Gemini API key when saved, or keep using the app default.'}
           </p>
 
           {statusMsg && (
@@ -124,7 +124,7 @@ export default function GeminiKeyVaultCard({
                 className="px-3 py-1.5 rounded-lg bg-[#262a34] hover:bg-[#31353f] text-xs font-headline font-semibold text-[#dfe2ef] border border-[#353943] flex items-center gap-1.5"
               >
                 <span className="material-symbols-outlined text-[15px] text-[#4edea3]">key</span>
-                <span>{hasKey ? 'Rotate Key' : 'Add Personal Key'}</span>
+                <span>{hasKey ? 'Change Key' : 'Add Personal Key'}</span>
               </button>
 
               {hasKey && (
@@ -135,7 +135,7 @@ export default function GeminiKeyVaultCard({
                   className="px-3 py-1.5 rounded-lg bg-[#262a34] hover:bg-[#3d1f24] text-xs font-metric text-[#ffb4ab] border border-[#353943] flex items-center gap-1 disabled:opacity-50"
                 >
                   <span className="material-symbols-outlined text-[15px]">delete</span>
-                  <span>{deleting ? 'Removing...' : 'Revert to Shared Key'}</span>
+                  <span>{deleting ? 'Removing...' : 'Use App Default'}</span>
                 </button>
               )}
             </div>
@@ -156,7 +156,7 @@ export default function GeminiKeyVaultCard({
                   onClick={handleSave}
                   className="flex-1 h-9 rounded-lg bg-[#4edea3] hover:bg-[#10b981] text-[#002919] font-headline text-xs font-bold uppercase tracking-wide disabled:opacity-50"
                 >
-                  {saving ? 'Verifying & Encrypting...' : 'Verify & Encrypt Key'}
+                  {saving ? 'Checking & Saving...' : 'Save Key'}
                 </button>
                 <button
                   type="button"

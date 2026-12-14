@@ -5,6 +5,20 @@ import AnatomicalSilhouette from './AnatomicalSilhouette';
 import { api } from '@/lib/api';
 import type { ExerciseItem } from '@/types/workout';
 
+function formatStabilityLabel(tier?: string): string {
+  const t = (tier || 'S').toUpperCase();
+  if (t === 'S' || t === 'A') return 'High Stability';
+  if (t === 'B') return 'Moderate Stability';
+  return 'Free-Motion';
+}
+
+function formatBiasLabel(profile?: string): string {
+  const p = (profile || 'lengthened').toLowerCase();
+  if (p === 'shortened') return 'Peak Squeeze';
+  if (p === 'even') return 'Even Tension';
+  return 'Deep Stretch';
+}
+
 interface ExerciseDetailModalProps {
   exercise: ExerciseItem | null;
   isOpen: boolean;
@@ -54,10 +68,10 @@ export default function ExerciseDetailModal({
           <div className="flex flex-col">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-metric text-[10px] uppercase font-bold text-[#4edea3] px-2 py-0.5 rounded bg-[#4edea3]/10 border border-[#4edea3]/20">
-                Tier {exercise.stability_tier || 'S'} Stability
+                {formatStabilityLabel(exercise.stability_tier)}
               </span>
               <span className="font-metric text-[10px] uppercase font-semibold text-[#93c5fd] px-2 py-0.5 rounded bg-[#93c5fd]/10 border border-[#93c5fd]/20">
-                {exercise.resistance_profile || 'lengthened'} Bias
+                {formatBiasLabel(exercise.resistance_profile)}
               </span>
             </div>
             <h2 id="modal-exercise-title" className="font-headline text-[20px] font-bold text-[#dfe2ef] mt-1">
@@ -103,7 +117,7 @@ export default function ExerciseDetailModal({
             }`}
           >
             <span className="material-symbols-outlined text-[13px]">flag</span>
-            <span>{flagDone ? 'GIF Flagged for Review' : isFlagging ? 'Reporting...' : 'Report Wrong GIF'}</span>
+            <span>{flagDone ? 'Reported for Review' : isFlagging ? 'Reporting...' : 'Wrong Demo Video?'}</span>
           </button>
         </div>
 
@@ -123,17 +137,17 @@ export default function ExerciseDetailModal({
           <div className="flex items-center gap-2 text-[#ffb95f]">
             <span className="material-symbols-outlined text-[18px]">speed</span>
             <h3 className="font-metric text-xs font-bold uppercase tracking-wider">
-              Scientific Tempo Protocol
+              Rep Speed &amp; Timing
             </h3>
           </div>
           <p className="font-body text-[13px] text-[#dfe2ef] font-medium leading-relaxed bg-[#262a34]/60 p-2.5 rounded-lg border border-[#353943]">
-            {exercise.tempo_recommendation || '3s controlled eccentric, 1s lengthened stretch hold, explosive concentric'}
+            {exercise.tempo_recommendation || '3s lower under control, 1s stretch pause, strong push/pull up'}
           </p>
 
           <div className="flex items-center gap-2 text-[#4edea3] pt-1">
             <span className="material-symbols-outlined text-[18px]">fitness_center</span>
             <h3 className="font-metric text-xs font-bold uppercase tracking-wider">
-              Biomechanical Execution Cue
+              Form Tips
             </h3>
           </div>
           <p className="font-body text-[13px] text-[#bbcabf] italic leading-relaxed">
@@ -142,7 +156,7 @@ export default function ExerciseDetailModal({
 
           <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#262a34]">
             <div className="flex flex-col">
-              <span className="font-metric text-[10px] text-[#86948a] uppercase">Prescription</span>
+              <span className="font-metric text-[10px] text-[#86948a] uppercase">Sets &amp; Reps</span>
               <span className="font-metric text-sm font-bold text-[#dfe2ef]">
                 {exercise.sets} sets × {exercise.target_reps} reps
               </span>

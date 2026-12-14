@@ -197,7 +197,7 @@ export default function ProfilePage() {
             <span className="animate-spin material-symbols-outlined text-[#4edea3] text-[32px]">
               progress_activity
             </span>
-            <span className="font-metric text-xs text-[#86948a] uppercase">Loading Biometrics...</span>
+            <span className="font-metric text-xs text-[#86948a] uppercase">Loading Profile...</span>
           </div>
         ) : profile ? (
           <div className="flex flex-col space-y-4">
@@ -274,7 +274,7 @@ export default function ProfilePage() {
                     accent: 'text-[#93c5fd]',
                   },
                   {
-                    label: 'SMM Muscle',
+                    label: 'Muscle Mass',
                     val: snapSmm != null ? `${snapSmm}` : '--',
                     unit: 'kg',
                     delta: formatDelta(latestScan?.smm_kg, prevScan?.smm_kg, 'kg'),
@@ -326,7 +326,7 @@ export default function ProfilePage() {
                   )}
                   {profile.fat_control_kg != null && (
                     <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34] text-[#ffb95f]">
-                      Fat Ctrl {profile.fat_control_kg > 0 ? '+' : ''}
+                      Fat Target {profile.fat_control_kg > 0 ? '+' : ''}
                       {profile.fat_control_kg}kg
                     </span>
                   )}
@@ -348,7 +348,7 @@ export default function ProfilePage() {
                     >
                       expand_more
                     </span>
-                    <span>Segmental &amp; Clinical Metrics</span>
+                    <span>More Body Scan Details</span>
                   </button>
                   {showSegmental && (
                     <div className="space-y-2 mt-2">
@@ -361,17 +361,17 @@ export default function ProfilePage() {
                           )}
                           {profile.bmr_kcal != null && (
                             <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
-                              BMR {profile.bmr_kcal} kcal
+                              Daily Burn {profile.bmr_kcal} kcal
                             </span>
                           )}
                           {profile.waist_hip_ratio != null && (
                             <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
-                              WHR {profile.waist_hip_ratio}
+                              Waist-Hip Ratio {profile.waist_hip_ratio}
                             </span>
                           )}
                           {profile.ecw_ratio != null && (
                             <span className="px-2 py-1 rounded bg-[#1c1f29] border border-[#262a34]">
-                              ECW {profile.ecw_ratio}
+                              Water Balance {profile.ecw_ratio}
                             </span>
                           )}
                         </div>

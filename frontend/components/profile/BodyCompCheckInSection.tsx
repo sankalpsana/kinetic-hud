@@ -234,7 +234,7 @@ export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckIn
               Update Stats / Log Check-In
             </h2>
             <p className="font-body text-[11px] text-[#86948a]">
-              Log manually or scan an ACCUNIQ, InBody, or DEXA printout
+              Enter numbers manually or upload a body scan printout
             </p>
           </div>
         </div>
@@ -258,7 +258,7 @@ export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckIn
                   Scan Body Composition Report
                 </span>
                 <span className="font-body text-[11px] text-[#86948a]">
-                  Upload rotated thermal slip or DEXA sheet photo (Gemini Vision)
+                  Upload a photo of your body scan printout
                 </span>
               </div>
             </div>
@@ -336,7 +336,7 @@ export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckIn
         </div>
 
         <div className="flex flex-col gap-1">
-          <label className="font-metric text-[10px] text-[#86948a] uppercase">SMM Muscle (kg)</label>
+          <label className="font-metric text-[10px] text-[#86948a] uppercase">Muscle Mass (kg)</label>
           <input
             type="number"
             step="0.1"
@@ -381,7 +381,7 @@ export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckIn
         <span className="material-symbols-outlined text-[16px]">
           {showAdvanced ? 'expand_less' : 'expand_more'}
         </span>
-        <span>{showAdvanced ? 'Hide Advanced BIA & Segmental Metrics' : 'Show Advanced BIA & Segmental Metrics'}</span>
+        <span>{showAdvanced ? 'Hide More Body Scan Details' : 'Show More Body Scan Details'}</span>
       </button>
 
       {showAdvanced && (
@@ -399,7 +399,7 @@ export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckIn
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="font-metric text-[9px] text-[#86948a] uppercase">BMR (kcal)</label>
+              <label className="font-metric text-[9px] text-[#86948a] uppercase">Daily Burn (kcal)</label>
               <input
                 type="number"
                 value={bmrKcal}
@@ -409,7 +409,7 @@ export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckIn
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="font-metric text-[9px] text-[#86948a] uppercase">WHR</label>
+              <label className="font-metric text-[9px] text-[#86948a] uppercase">Waist-Hip Ratio</label>
               <input
                 type="number"
                 step="0.01"
@@ -420,7 +420,7 @@ export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckIn
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="font-metric text-[9px] text-[#86948a] uppercase">ECW Ratio</label>
+              <label className="font-metric text-[9px] text-[#86948a] uppercase">Water Balance</label>
               <input
                 type="number"
                 step="0.001"
@@ -442,7 +442,7 @@ export default function BodyCompCheckInSection({ onScanLogged }: BodyCompCheckIn
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="font-metric text-[9px] text-[#86948a] uppercase">Fat Control (kg)</label>
+              <label className="font-metric text-[9px] text-[#86948a] uppercase">Fat Target (kg)</label>
               <input
                 type="number"
                 step="0.1"

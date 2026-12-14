@@ -131,6 +131,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ items }),
     }),
+  removeEquipmentItem: (equipmentTag: string) =>
+    apiRequest<{ success: boolean; equipment_tag: string; removed: boolean }>(
+      `/api/equipment/${encodeURIComponent(equipmentTag)}`,
+      { method: 'DELETE' }
+    ),
   searchDisambiguateMachine: (query: string) =>
     apiRequest<{ query: string; source: string; candidates: MachineCandidate[] }>(
       '/api/equipment/search-disambiguate',

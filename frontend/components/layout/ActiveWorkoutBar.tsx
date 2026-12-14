@@ -117,7 +117,7 @@ export default function ActiveWorkoutBar() {
               <div>
                 <h3 className="font-headline text-base font-bold text-[#dfe2ef]">Discard Active Workout?</h3>
                 <span className="font-metric text-[11px] text-[#ffb95f] uppercase font-semibold">
-                  Unsaved Session Telemetry
+                  Workout Not Saved Yet
                 </span>
               </div>
             </div>

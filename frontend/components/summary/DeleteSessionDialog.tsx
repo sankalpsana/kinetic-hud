@@ -29,7 +29,7 @@ export default function DeleteSessionDialog({
           <div>
             <h3 className="font-headline text-base font-bold text-[#dfe2ef]">Delete Session?</h3>
             <span className="font-metric text-[11px] text-[#ff9999] uppercase font-semibold">
-              Permanent Cascade Deletion
+              Cannot Be Undone
             </span>
           </div>
         </div>
@@ -37,7 +37,7 @@ export default function DeleteSessionDialog({
         <p className="font-body text-xs text-[#bbcabf] leading-relaxed">
           Are you sure you want to permanently delete &ldquo;
           <strong className="text-[#dfe2ef]">{session.split_name}</strong>
-          &rdquo; logged on {formatDate(session.created_at)}? All associated set logs and telemetry will be removed.
+          &rdquo; logged on {formatDate(session.created_at)}? This will delete the workout and all of its logged sets.
         </p>
 
         <div className="flex items-center gap-2.5 pt-1">

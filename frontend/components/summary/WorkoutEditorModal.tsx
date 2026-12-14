@@ -134,7 +134,7 @@ export default function WorkoutEditorModal({
                     <span className="col-span-2">Set</span>
                     <span className="col-span-4">Weight (kg)</span>
                     <span className="col-span-3">Reps</span>
-                    <span className="col-span-2">RPE</span>
+                    <span className="col-span-2">Effort</span>
                     <span className="col-span-1 text-right">Del</span>
                   </div>
 
@@ -195,7 +195,7 @@ export default function WorkoutEditorModal({
           <div className="bg-[#191f2e] p-3.5 rounded-xl border border-[#2b3548] flex flex-col gap-2">
             <span className="font-headline text-xs font-bold text-[#dfe2ef] flex items-center gap-1.5">
               <span className="material-symbols-outlined text-[#4edea3] text-[16px]">add_circle</span>
-              <span>Record Missed Exercise Retrospectively</span>
+              <span>Add a Missed Exercise</span>
             </span>
             <div className="flex items-center gap-2">
               <select

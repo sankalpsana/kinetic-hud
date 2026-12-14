@@ -19,7 +19,7 @@ export default function RecapView({ summary, onEditCurrent }: RecapViewProps) {
             </div>
             <div>
               <span className="font-metric text-[10px] text-[#4edea3] uppercase font-bold tracking-widest">
-                SESSION LOGGED • HYPERTROPHY AUDIT
+                Workout Saved
               </span>
               <h1 className="font-headline text-[19px] font-bold text-[#dfe2ef]">{summary.split_name}</h1>
             </div>
@@ -42,7 +42,7 @@ export default function RecapView({ summary, onEditCurrent }: RecapViewProps) {
             <span className="font-metric text-2xl font-bold text-[#4edea3] mt-0.5">
               {summary.completed_sets} <span className="text-sm font-normal text-[#86948a]">SETS</span>
             </span>
-            <span className="font-metric text-[10px] text-[#86948a]">0–2 RIR Ceiling</span>
+            <span className="font-metric text-[10px] text-[#86948a]">Focused Working Sets</span>
           </div>
         </div>
 
@@ -68,7 +68,7 @@ export default function RecapView({ summary, onEditCurrent }: RecapViewProps) {
             </h2>
           </div>
           <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
-            Double Progression
+            Weight Progression
           </span>
         </div>
 
@@ -130,11 +130,11 @@ export default function RecapView({ summary, onEditCurrent }: RecapViewProps) {
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-[18px] text-[#ffb95f]">hourglass_top</span>
             <h2 className="font-headline text-[16px] text-[#dfe2ef] font-semibold">
-              Muscle Recovery Decay Windows
+              Muscle Recovery Status
             </h2>
           </div>
           <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
-            Supercompensation
+            Recovery Time
           </span>
         </div>
 

@@ -27,7 +27,7 @@ export default function HistoryTimeline({
             Session Timeline
           </h2>
           <p className="font-body text-[12px] text-[#86948a]">
-            Complete history of logged workouts and set telemetry
+            All your past workouts and logged sets
           </p>
         </div>
         <button
@@ -52,7 +52,7 @@ export default function HistoryTimeline({
           <span className="material-symbols-outlined text-[#86948a] text-[40px]">fitness_center</span>
           <h3 className="font-headline text-base text-[#dfe2ef] font-semibold">No Logged Sessions Found</h3>
           <p className="font-body text-xs text-[#86948a] max-w-xs">
-            Complete your first workout to record volume, set metrics, and auto-regulation telemetry.
+            Finish your first workout to track weights, sets, and progress over time.
           </p>
         </div>
       ) : (

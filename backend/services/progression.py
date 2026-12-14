@@ -154,8 +154,8 @@ def evaluate_exercise_progression(
             status="Plateau Detected",
             verdict_badge="ROTATE VARIATION",
             recommendation=(
-                f"Estimated 1RM stalled around {round(cur_best_e1rm, 1)} kg across 2+ prior cycles at RPE 9+. "
-                "Rotate to a biomechanical alternative next rotation."
+                f"Strength has stayed flat around {round(cur_best_e1rm, 1)} kg across 2+ recent sessions at All-Out effort. "
+                "Try swapping to a similar exercise next time to keep progressing."
             ),
         )
     if all_hit_ceiling:
@@ -165,8 +165,8 @@ def evaluate_exercise_progression(
             status="Progression Approved",
             verdict_badge=f"+{bump} KG ({next_weight} KG)",
             recommendation=(
-                f"All sets hit >= {rep_ceiling} reps ({round(avg_reps, 1)} avg @ RPE <= 8.5). "
-                f"Increase load to {next_weight} kg next session."
+                f"Hit {rep_ceiling}+ reps on every set (avg {round(avg_reps, 1)} reps with solid control). "
+                f"Increase weight to {next_weight} kg next session."
             ),
         )
     return ProgressionVerdict(
@@ -174,8 +174,8 @@ def evaluate_exercise_progression(
         status="Hold Load",
         verdict_badge=f"HOLD AT {round(max_weight, 1)} KG",
         recommendation=(
-            f"Maintain {max_weight} kg. Target {rep_ceiling} clean reps across all working sets "
-            f"(currently {round(avg_reps, 1)} avg) before overloading."
+            f"Keep {max_weight} kg. Aim for {rep_ceiling} clean reps on every working set "
+            f"(currently {round(avg_reps, 1)} avg) before adding weight."
         ),
     )
 
@@ -207,7 +207,7 @@ def compute_recovery_statuses(
             readiness_str = "Recovered • Ready to Train"
             pct = 100
         else:
-            readiness_str = f"Ready in {remaining_h}h ({sets_n} hard sets)"
+            readiness_str = f"Recovered in {remaining_h}h ({sets_n} sets)"
 
         recovery_statuses.append(
             RecoveryStatus(
@@ -221,7 +221,7 @@ def compute_recovery_statuses(
         recovery_statuses.append(
             RecoveryStatus(
                 muscle_group="Prime Movers",
-                readiness="Ready in 48h (Adaptive Rest)",
+                readiness="Recovered in 48h (Rest Window)",
                 recovery_percent=35,
             )
         )
@@ -235,7 +235,7 @@ def compute_recovery_statuses(
     recovery_statuses.append(
         RecoveryStatus(
             muscle_group="Central Nervous System",
-            readiness="Recovered • CNS Primed" if cns_rem <= 0 else f"Supercompensated in {cns_rem}h",
+            readiness="Recovered • Full Body Primed" if cns_rem <= 0 else f"Full recovery in {cns_rem}h",
             recovery_percent=100 if cns_rem <= 0 else cns_pct,
         )
     )

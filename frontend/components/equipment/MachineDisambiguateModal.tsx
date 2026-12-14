@@ -32,7 +32,7 @@ export default function MachineDisambiguateModal({
             <div>
               <h3 className="font-headline text-[16px] text-[#dfe2ef] font-bold">Select Your Machine</h3>
               <p className="font-body text-[11px] text-[#86948a]">
-                Disambiguated options for &ldquo;<span className="text-[#4edea3] font-semibold">{searchQuery}</span>&rdquo;
+                Matches for &ldquo;<span className="text-[#4edea3] font-semibold">{searchQuery}</span>&rdquo;
               </p>
             </div>
           </div>
@@ -52,10 +52,10 @@ export default function MachineDisambiguateModal({
                 progress_activity
               </span>
               <p className="font-headline text-sm font-semibold text-[#dfe2ef]">
-                Biomechanics Agent analyzing machine geometry...
+                Finding matching gym machines...
               </p>
               <p className="font-body text-xs text-[#86948a] max-w-xs">
-                Matching resistance profile, converging tracks, and standard gym brand specs.
+                Looking up photos and machine types in your search.
               </p>
             </div>
           )}
@@ -93,10 +93,7 @@ export default function MachineDisambiguateModal({
                   <div className="flex flex-col flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="px-2 py-0.5 rounded-md bg-[#4edea3]/10 text-[#4edea3] font-metric text-[9px] uppercase font-bold tracking-wider">
-                        {cand.category}
-                      </span>
-                      <span className="font-metric text-[9px] text-[#86948a] uppercase truncate">
-                        TAG: {cand.id}
+                        {cand.category.replace('_', ' ')}
                       </span>
                     </div>
                     <h4 className="font-headline text-[15px] font-bold text-[#dfe2ef] group-hover:text-[#4edea3] transition-colors leading-snug mt-1">
@@ -111,7 +108,7 @@ export default function MachineDisambiguateModal({
                 <div className="bg-[#121620] rounded-lg p-2.5 border border-[#232938] flex flex-col gap-1 text-[11px]">
                   <div className="flex items-center gap-1.5 text-[#4edea3]">
                     <span className="material-symbols-outlined text-[15px]">show_chart</span>
-                    <span className="font-headline font-semibold">Resistance Curve:</span>
+                    <span className="font-headline font-semibold">How it feels:</span>
                     <span className="text-[#dfe2ef]">{cand.resistance_curve}</span>
                   </div>
                   {cand.fallback_recommendation && (
@@ -135,7 +132,7 @@ export default function MachineDisambiguateModal({
         </div>
 
         <div className="p-3 bg-[#121620] border-t border-[#242b3d] flex items-center justify-between text-xs text-[#86948a]">
-          <span>Tapping a card saves it immediately to Cables &amp; Machines.</span>
+          <span>Tapping a card adds it to your gym and shares it with the catalog.</span>
           <button type="button" onClick={onClose} className="font-semibold text-[#dfe2ef] hover:underline">
             Cancel
           </button>

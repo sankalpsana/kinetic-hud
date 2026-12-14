@@ -17,7 +17,9 @@ from schemas.equipment import (
 from services.equipment_service import (
     ensure_catalog_entry,
     get_merged_user_equipment,
+    mark_equipment_initialized,
     normalize_equipment_tag,
+    remove_user_equipment_item,
     sanitize_category,
 )
 from services.visual_matcher import search_asset_catalog
@@ -78,6 +80,7 @@ def save_equipment(
                 selection_rows,
                 on_conflict="user_id,equipment_tag",
             ).execute()
+            mark_equipment_initialized(supabase, user.user_id)
         return {"success": True, "count": len(selection_rows)}
 
     if not req.equipment_tag:
@@ -107,6 +110,7 @@ def save_equipment(
         },
         on_conflict="user_id,equipment_tag",
     ).execute()
+    mark_equipment_initialized(supabase, user.user_id)
 
     merged_item = {
         "user_id": user.user_id,
@@ -145,7 +149,22 @@ def toggle_equipment(
         },
         on_conflict="user_id,equipment_tag",
     ).execute()
+    mark_equipment_initialized(supabase, user.user_id)
     return {"success": True, "tag": tag, "is_available": bool(payload.is_available)}
+
+
+@router.delete("/{equipment_tag}")
+def delete_user_equipment(
+    equipment_tag: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Remove an equipment selection from the user's gym list while preserving shared catalog entry."""
+    supabase = get_supabase()
+    try:
+        removed_tag = remove_user_equipment_item(supabase, user.user_id, equipment_tag)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"success": True, "equipment_tag": removed_tag, "removed": True}
 
 
 @router.post("/search-disambiguate", response_model=EquipmentDisambiguateResponse)

@@ -108,7 +108,7 @@ export default function LoginPage() {
             </div>
           </div>
           <p className="font-body text-xs text-[#86948a] mt-1">
-            Personalized Gemini hypertrophy coaching, gym equipment sync, and progression ledger.
+            AI-personalized workouts matched to your gym equipment, recovery, and progress.
           </p>
         </div>
 
