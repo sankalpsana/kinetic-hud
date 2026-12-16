@@ -25,31 +25,36 @@ export default function EquipmentCategorySection({
   onInspect,
 }: EquipmentCategorySectionProps) {
   return (
-    <section className="flex flex-col gap-2">
-      <div className="flex items-center justify-between px-1 gap-2">
+    <section className="flex flex-col gap-gutter-sm">
+      <div className="flex items-center justify-between gap-gutter-sm px-1">
         <div className="flex flex-col min-w-0 flex-1">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="material-symbols-outlined text-[#4edea3] text-[18px] shrink-0">{icon}</span>
-            <h2 className="font-headline text-[16px] text-[#dfe2ef] font-semibold tracking-tight leading-snug">
-              {title}
-            </h2>
-          </div>
+          <h2 className="font-title text-title-md text-on-surface leading-snug">{title}</h2>
           {subtitle && (
-            <span className="font-body text-[11px] text-[#86948a] mt-0.5">{subtitle}</span>
+            <span className="font-body text-body-sm text-on-surface-variant mt-0.5">
+              {subtitle}
+            </span>
           )}
         </div>
         {headerActions ? (
-          <div className="flex items-center gap-1.5 shrink-0">{headerActions}</div>
+          <div className="flex items-center gap-gutter-xs shrink-0">{headerActions}</div>
         ) : (
-          <span className="font-metric text-[10px] text-[#86948a] uppercase font-semibold shrink-0 whitespace-nowrap">
-            {items.length} ITEMS
+          <span className="font-label text-label-sm text-on-surface-variant shrink-0 whitespace-nowrap tabular-nums">
+            {items.length} {items.length === 1 ? 'item' : 'items'}
           </span>
         )}
       </div>
 
-      <div className="bg-[#1c1f29] rounded-xl overflow-hidden border border-[#1F2937] divide-y divide-[#1F2937]">
+      <div className="rounded-lg bg-surface-container border border-outline-variant divide-y divide-outline-variant overflow-hidden">
         {items.map((item) => {
           const isCommunityItem = actionStyle === 'add';
+          const statusLine = !isCommunityItem && !item.is_available && item.fallback_recommendation
+            ? `Auto-swap: ${item.fallback_recommendation}`
+            : item.is_available
+            ? 'In my gym'
+            : isCommunityItem
+            ? item.resistance_curve || item.common_gym_brands || 'Tap to view details'
+            : 'Turned off';
+
           return (
             <div
               key={item.equipment_tag}
@@ -62,47 +67,50 @@ export default function EquipmentCategorySection({
                   onInspect(item);
                 }
               }}
-              className={`flex items-center justify-between p-3.5 cursor-pointer transition-colors ${
-                item.is_available ? 'bg-[#1c1f29] hover:bg-[#262a34]' : 'bg-[#181b25] hover:bg-[#1c1f29]'
-              }`}
+              className="p-gutter-md flex items-center justify-between gap-gutter-md cursor-pointer hover:bg-surface-container-high/50 transition-colors duration-state-change"
             >
-              <div className="flex items-center gap-3 pr-2 flex-1 min-w-0">
+              <div className="flex items-center gap-gutter-md min-w-0 flex-1">
                 {item.image_url ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img
                     src={item.image_url}
                     alt={item.display_name}
-                    className="w-11 h-11 rounded-lg object-cover bg-[#0a0d14] border border-[#2b3548] shrink-0"
+                    className="w-10 h-10 rounded-md object-cover bg-surface-container-lowest border border-outline-variant shrink-0"
                     onError={(e) => {
                       e.currentTarget.style.display = 'none';
                     }}
                   />
                 ) : (
-                  <div className="w-11 h-11 rounded-lg bg-[#252a36] flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-[#86948a] text-[20px]">{icon}</span>
-                  </div>
-                )}
-                <div className="flex flex-col min-w-0 flex-1">
                   <span
-                    className={`font-body text-[14px] font-semibold leading-snug line-clamp-2 break-words ${
-                      item.is_available ? 'text-[#dfe2ef]' : 'text-[#bbcabf]'
+                    className={`w-10 h-10 rounded-md inline-flex items-center justify-center shrink-0 ${
+                      item.is_available
+                        ? 'bg-surface-container-high text-primary'
+                        : 'bg-surface-container-low text-on-surface-variant'
                     }`}
                   >
+                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      {!isCommunityItem && !item.is_available ? 'swap_calls' : icon}
+                    </span>
+                  </span>
+                )}
+
+                <div className="flex flex-col min-w-0 flex-1">
+                  <span className="font-title text-title-md text-on-surface leading-snug line-clamp-2 break-words">
                     {item.display_name}
                   </span>
-                  <span className="font-body text-[11px] text-[#86948a] truncate mt-0.5">
-                    {item.resistance_curve || item.common_gym_brands || 'Tap to view details'}
+                  <span
+                    className={`font-body text-body-sm truncate ${
+                      !isCommunityItem && !item.is_available && item.fallback_recommendation
+                        ? 'text-tertiary'
+                        : 'text-on-surface-variant'
+                    }`}
+                  >
+                    {statusLine}
                   </span>
-                  {!isCommunityItem && !item.is_available && item.fallback_recommendation && (
-                    <div className="flex items-center gap-1 mt-1 text-[#ffb95f] font-body text-[11px] font-medium truncate">
-                      <span className="material-symbols-outlined text-[13px] shrink-0">turn_right</span>
-                      <span>Auto-swap: {item.fallback_recommendation}</span>
-                    </div>
-                  )}
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-gutter-xs shrink-0">
                 {isCommunityItem ? (
                   <button
                     type="button"
@@ -110,7 +118,7 @@ export default function EquipmentCategorySection({
                       e.stopPropagation();
                       onToggle(item.equipment_tag);
                     }}
-                    className="h-8 px-2.5 rounded-lg bg-[#4edea3]/15 hover:bg-[#4edea3] text-[#4edea3] hover:text-[#003824] border border-[#4edea3]/35 font-metric text-[10px] font-bold uppercase whitespace-nowrap transition-colors"
+                    className="min-h-[34px] px-gutter-md rounded-md bg-secondary-container hover:opacity-90 text-on-secondary-container border border-primary/40 font-label text-label-sm whitespace-nowrap transition-opacity duration-state-change"
                   >
                     + Add
                   </button>
@@ -124,18 +132,19 @@ export default function EquipmentCategorySection({
                       e.stopPropagation();
                       onToggle(item.equipment_tag);
                     }}
-                    className={`w-12 h-7 rounded-full p-1 transition-colors relative flex items-center shrink-0 ${
-                      item.is_available ? 'bg-[#10b981]' : 'bg-[#31353f]'
+                    className={`w-12 h-7 rounded-full p-1 flex items-center transition-colors duration-state-change shrink-0 ${
+                      item.is_available
+                        ? 'bg-primary-container justify-end'
+                        : 'bg-surface-container-highest justify-start'
                     }`}
                   >
-                    <div
-                      className={`w-5 h-5 rounded-full transition-transform duration-200 shadow-md ${
-                        item.is_available ? 'translate-x-5 bg-[#003824]' : 'translate-x-0 bg-[#86948a]'
+                    <span
+                      className={`w-5 h-5 rounded-full transition-colors ${
+                        item.is_available ? 'bg-on-primary-container' : 'bg-on-surface-variant'
                       }`}
                     />
                   </button>
                 )}
-                <span className="material-symbols-outlined text-[#656f7d] text-[18px]">chevron_right</span>
               </div>
             </div>
           );

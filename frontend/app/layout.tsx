@@ -4,7 +4,7 @@ import NavigationDock from "@/components/layout/NavigationDock";
 import ActiveWorkoutBar from "@/components/layout/ActiveWorkoutBar";
 
 export const viewport: Viewport = {
-  themeColor: "#0f131c",
+  themeColor: "#0D1510",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -13,8 +13,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Kinetic HUD // Adaptive Hypertrophy Engine",
-  description: "Autonomous real-time workout auto-regulation and industrial cockpit for strength athletes",
+  title: "Kinetic HUD — Adaptive Strength Coach",
+  description: "Calm, high-contrast strength coaching and effortless set tracking",
   manifest: "/manifest.json",
   icons: {
     icon: [
@@ -39,12 +39,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark bg-[#0f131c]">
+    <html lang="en" className="dark bg-[#0D1510]">
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&family=Source+Code+Pro:wght@600;700&family=Wix+Madefor+Display:wght@600;700&display=swap"
           rel="stylesheet"
         />
         <link
@@ -52,8 +52,8 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="bg-[#0f131c] text-[#dfe2ef] antialiased min-h-screen flex flex-col selection:bg-[#4edea3]/30 selection:text-[#4edea3]">
-        <div className="flex-1 w-full max-w-lg mx-auto flex flex-col">
+      <body className="bg-surface text-on-surface font-body antialiased min-h-screen flex flex-col selection:bg-primary-container/30 selection:text-primary">
+        <div className="flex-1 w-full max-w-md mx-auto flex flex-col">
           {children}
         </div>
         <ActiveWorkoutBar />

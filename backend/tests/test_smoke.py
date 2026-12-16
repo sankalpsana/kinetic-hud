@@ -1311,6 +1311,47 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertEqual(rebuilt["recent_notes"], [])
         self.assertEqual(len(updated_profiles), 1)
 
+    def test_profile_onboarding_completed_default_and_update(self):
+        from unittest.mock import patch
+
+        saved_payloads = []
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "user_profiles":
+                tbl.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = None
+
+                def capture_upsert(payload, on_conflict=None):
+                    saved_payloads.append(payload)
+                    exec_mock = MagicMock()
+                    exec_mock.execute.return_value.data = [{**payload, "role": "athlete"}]
+                    return exec_mock
+
+                tbl.upsert.side_effect = capture_upsert
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="new-user-1", email="new@example.com", role="athlete"
+        )
+        client = TestClient(web_app)
+        with patch("routers.profile.get_supabase", return_value=mock_sb), patch(
+            "routers.profile.resolve_user_key_status",
+            return_value=MagicMock(has_personal_gemini_key=False, gemini_key_last4=None),
+        ):
+            r_get = client.get("/api/profile")
+            r_put = client.put(
+                "/api/profile",
+                json={"training_goal": "strength", "weekly_days": 4, "extra_notes": "Keep elbows tucked", "onboarding_completed": True},
+            )
+
+        self.assertEqual(r_get.status_code, 200)
+        self.assertFalse(r_get.json()["onboarding_completed"])
+        self.assertEqual(r_put.status_code, 200)
+        self.assertTrue(r_put.json()["onboarding_completed"])
+        self.assertEqual(saved_payloads[-1]["extra_notes"], "Keep elbows tucked")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

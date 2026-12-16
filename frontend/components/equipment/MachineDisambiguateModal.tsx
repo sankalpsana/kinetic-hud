@@ -24,51 +24,58 @@ export default function MachineDisambiguateModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-4 pt-safe pb-safe bg-black/80 backdrop-blur-md overflow-y-auto">
-      <div className="relative my-auto w-full max-w-lg bg-[#141824] border border-[#2b3548] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)]">
-        <div className="p-4 border-b border-[#242b3d] flex items-center justify-between bg-[#191f2e]">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[#4edea3] text-[22px]">auto_awesome</span>
-            <div>
-              <h3 className="font-headline text-[16px] text-[#dfe2ef] font-bold">Select Your Machine</h3>
-              <p className="font-body text-[11px] text-[#86948a]">
-                Matches for &ldquo;<span className="text-[#4edea3] font-semibold">{searchQuery}</span>&rdquo;
+    <div className="fixed inset-0 z-[70] flex items-start sm:items-center justify-center p-page-margin pt-safe pb-safe bg-black/80 backdrop-blur-sm overflow-y-auto">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="relative my-auto w-full max-w-md bg-surface-container border border-outline-variant rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)]"
+      >
+        <div className="p-gutter-lg border-b border-outline-variant flex items-center justify-between bg-surface-container-low">
+          <div className="flex items-center gap-gutter-sm min-w-0">
+            <span className="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">
+              photo_library
+            </span>
+            <div className="min-w-0">
+              <h3 className="font-headline text-headline-md text-on-surface">
+                Select your machine
+              </h3>
+              <p className="font-body text-body-sm text-on-surface-variant truncate">
+                Photo matches for &ldquo;<span className="text-primary font-semibold">{searchQuery}</span>&rdquo;
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-[#242b3d] text-[#bbcabf] hover:text-white flex items-center justify-center"
+            aria-label="Close machine selector"
+            className="w-9 h-9 rounded-full bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center shrink-0"
           >
-            <span className="material-symbols-outlined text-[18px]">close</span>
+            <span className="material-symbols-outlined text-title-md">close</span>
           </button>
         </div>
 
-        <div className="p-4 overflow-y-auto space-y-3.5 flex-1">
+        <div className="p-gutter-lg overflow-y-auto flex flex-col gap-gutter-md flex-1">
           {isSearching && (
-            <div className="py-12 flex flex-col items-center justify-center gap-3 text-center">
-              <span className="animate-spin material-symbols-outlined text-[#4edea3] text-[36px]">
-                progress_activity
-              </span>
-              <p className="font-headline text-sm font-semibold text-[#dfe2ef]">
+            <div className="py-12 flex flex-col items-center justify-center gap-gutter-sm text-center">
+              <span className="w-8 h-8 border-2 border-primary-container border-t-transparent rounded-full animate-spin" />
+              <p className="font-title text-title-md text-on-surface">
                 Finding matching gym machines...
               </p>
-              <p className="font-body text-xs text-[#86948a] max-w-xs">
-                Looking up photos and machine types in your search.
+              <p className="font-body text-body-sm text-on-surface-variant max-w-xs">
+                Looking up photos and resistance styles.
               </p>
             </div>
           )}
 
           {searchError && !isSearching && (
-            <div className="p-4 bg-[#2f1b1b] border border-[#ff6e6e]/40 rounded-xl text-center">
-              <p className="font-body text-sm text-[#ff9999]">{searchError}</p>
+            <div className="p-gutter-lg bg-error-container/30 border border-error/40 rounded-md text-center flex flex-col items-center gap-gutter-md">
+              <p className="font-body text-body-sm text-error">{searchError}</p>
               <button
                 type="button"
                 onClick={onClose}
-                className="mt-3 px-4 py-1.5 rounded-lg bg-[#3d2424] text-xs font-semibold text-[#dfe2ef]"
+                className="min-h-[40px] px-gutter-lg rounded-md bg-surface-container-high border border-outline-variant font-label text-label-sm text-on-surface"
               >
-                Close &amp; Refine Query
+                Close &amp; refine search
               </button>
             </div>
           )}
@@ -78,64 +85,55 @@ export default function MachineDisambiguateModal({
               <div
                 key={cand.id}
                 onClick={() => onSelect(cand)}
-                className="group bg-[#191f2e] hover:bg-[#20273a] border border-[#2b3548] hover:border-[#4edea3] rounded-xl p-3.5 transition-all cursor-pointer shadow-md flex flex-col gap-2.5"
+                className="group bg-surface-container-low hover:bg-surface-container-high border border-outline-variant hover:border-primary rounded-lg p-gutter-md transition-colors duration-state-change cursor-pointer flex flex-col gap-gutter-sm"
               >
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-gutter-md">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={cand.image_url}
                     alt={cand.display_name}
-                    className="w-20 h-20 rounded-lg object-cover bg-[#0a0d14] border border-[#343e54] shrink-0 group-hover:scale-105 transition-transform"
+                    className="w-20 h-20 rounded-md object-contain bg-surface-container-lowest border border-outline-variant shrink-0"
                     onError={(e) => {
                       e.currentTarget.style.display = 'none';
                     }}
                   />
-                  <div className="flex flex-col flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded-md bg-[#4edea3]/10 text-[#4edea3] font-metric text-[9px] uppercase font-bold tracking-wider">
-                        {cand.category.replace('_', ' ')}
-                      </span>
-                    </div>
-                    <h4 className="font-headline text-[15px] font-bold text-[#dfe2ef] group-hover:text-[#4edea3] transition-colors leading-snug mt-1">
+                  <div className="flex flex-col flex-1 min-w-0 gap-gutter-xs">
+                    <span className="self-start px-gutter-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label text-label-sm">
+                      {cand.category.replace('_', ' ')}
+                    </span>
+                    <h4 className="font-title text-title-md text-on-surface group-hover:text-primary transition-colors leading-snug">
                       {cand.display_name}
                     </h4>
-                    <p className="font-body text-[11px] text-[#a0afbe] mt-0.5 line-clamp-1">
+                    <p className="font-body text-body-sm text-on-surface-variant line-clamp-1">
                       {cand.common_gym_brands}
                     </p>
                   </div>
                 </div>
 
-                <div className="bg-[#121620] rounded-lg p-2.5 border border-[#232938] flex flex-col gap-1 text-[11px]">
-                  <div className="flex items-center gap-1.5 text-[#4edea3]">
-                    <span className="material-symbols-outlined text-[15px]">show_chart</span>
-                    <span className="font-headline font-semibold">How it feels:</span>
-                    <span className="text-[#dfe2ef]">{cand.resistance_curve}</span>
+                <div className="bg-surface-container rounded-md p-gutter-sm border border-outline-variant flex flex-col gap-gutter-xs text-body-sm">
+                  <div className="flex items-start gap-gutter-xs text-primary">
+                    <span className="material-symbols-outlined text-body-md mt-0.5">show_chart</span>
+                    <span className="text-on-surface">{cand.resistance_curve}</span>
                   </div>
                   {cand.fallback_recommendation && (
-                    <div className="flex items-center gap-1.5 text-[#ffb95f] mt-0.5">
-                      <span className="material-symbols-outlined text-[14px]">swap_horiz</span>
-                      <span className="font-semibold">Auto-Swap:</span>
-                      <span className="text-[#bbcabf] truncate">{cand.fallback_recommendation}</span>
+                    <div className="flex items-start gap-gutter-xs text-tertiary">
+                      <span className="material-symbols-outlined text-body-md mt-0.5">swap_horiz</span>
+                      <span className="text-on-surface-variant">
+                        Auto-swap: {cand.fallback_recommendation}
+                      </span>
                     </div>
                   )}
                 </div>
 
                 <button
                   type="button"
-                  className="w-full py-2 rounded-lg bg-[#4edea3] hover:bg-[#10b981] text-[#003824] font-headline text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-md"
+                  className="w-full min-h-[44px] rounded-md bg-primary-container hover:opacity-90 text-on-primary-container font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs"
                 >
-                  <span className="material-symbols-outlined text-[16px]">add_circle</span>
-                  <span>Select This Machine</span>
+                  <span className="material-symbols-outlined text-title-md">add_circle</span>
+                  <span>Select machine</span>
                 </button>
               </div>
             ))}
-        </div>
-
-        <div className="p-3 bg-[#121620] border-t border-[#242b3d] flex items-center justify-between text-xs text-[#86948a]">
-          <span>Tapping a card adds it to your gym and shares it with the catalog.</span>
-          <button type="button" onClick={onClose} className="font-semibold text-[#dfe2ef] hover:underline">
-            Cancel
-          </button>
         </div>
       </div>
     </div>

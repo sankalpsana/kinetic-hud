@@ -47,90 +47,97 @@ export default function WorkoutEditorModal({
   if (!session || !formData) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-3 sm:p-4 pt-safe pb-safe bg-black/80 backdrop-blur-md overflow-y-auto">
-      <div className="my-auto w-full max-w-xl bg-[#141824] border border-[#2b3548] rounded-2xl shadow-2xl flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden">
-        <div className="p-4 bg-[#191f2e] border-b border-[#242b3d] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#4edea3]/20 flex items-center justify-center text-[#4edea3]">
-              <span className="material-symbols-outlined text-[20px]">edit_note</span>
+    <div className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-gutter-md pt-safe pb-safe bg-black/80 backdrop-blur-sm overflow-y-auto">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="my-auto w-full max-w-lg bg-surface-container border border-outline-variant rounded-lg shadow-2xl flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden"
+      >
+        <div className="p-gutter-lg bg-surface-container-low border-b border-outline-variant flex items-center justify-between gap-gutter-sm">
+          <div className="flex items-center gap-gutter-sm min-w-0">
+            <div className="w-9 h-9 rounded-md bg-secondary-container flex items-center justify-center text-primary shrink-0">
+              <span className="material-symbols-outlined text-title-md">edit_note</span>
             </div>
-            <div>
-              <h3 className="font-headline text-[16px] font-bold text-[#dfe2ef]">Edit Workout Session</h3>
-              <span className="font-metric text-[10px] text-[#86948a] uppercase">
-                ID: {session.id.slice(0, 8)} • {formatDate(session.created_at)}
+            <div className="min-w-0">
+              <h3 className="font-headline text-headline-md text-on-surface">Edit workout</h3>
+              <span className="font-body text-body-sm text-on-surface-variant truncate block">
+                {formatDate(session.created_at)}
               </span>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-[#242b3d] text-[#bbcabf] hover:text-white flex items-center justify-center"
+            aria-label="Close workout editor"
+            className="w-9 h-9 rounded-full bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center shrink-0"
           >
-            <span className="material-symbols-outlined text-[18px]">close</span>
+            <span className="material-symbols-outlined text-title-md">close</span>
           </button>
         </div>
 
-        <div className="p-4 overflow-y-auto space-y-4 flex-1">
-          <div className="bg-[#191f2e] p-3 rounded-xl border border-[#2b3548] grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2 flex flex-col gap-1">
-              <label className="font-metric text-[10px] text-[#86948a] uppercase font-semibold">
-                Split Name
+        <div className="p-gutter-lg overflow-y-auto flex flex-col gap-gutter-lg flex-1">
+          <div className="bg-surface-container-low p-gutter-md rounded-md border border-outline-variant grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm">
+            <div className="sm:col-span-2 flex flex-col gap-gutter-xs">
+              <label className="font-label text-label-sm text-on-surface-variant">
+                Workout name
               </label>
               <input
                 type="text"
                 value={formData.split_name}
                 onChange={(e) => onChangeMeta({ split_name: e.target.value })}
-                className="h-10 px-3 bg-[#0a0d14] rounded-lg border border-[#2b3548] text-xs text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                className="min-h-[42px] px-gutter-md bg-surface-container rounded-md border border-outline-variant text-body-sm text-on-surface focus:outline-none focus:border-primary"
               />
             </div>
-            <div className="flex flex-col gap-1">
-              <label className="font-metric text-[10px] text-[#86948a] uppercase font-semibold">
-                Duration (mins)
+            <div className="flex flex-col gap-gutter-xs">
+              <label className="font-label text-label-sm text-on-surface-variant">
+                Duration (min)
               </label>
               <input
                 type="number"
                 value={formData.duration_minutes}
-                onChange={(e) => onChangeMeta({ duration_minutes: parseInt(e.target.value, 10) || 0 })}
-                className="h-10 px-3 bg-[#0a0d14] rounded-lg border border-[#2b3548] text-xs text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                onChange={(e) =>
+                  onChangeMeta({ duration_minutes: parseInt(e.target.value, 10) || 0 })
+                }
+                className="min-h-[42px] px-gutter-md bg-surface-container rounded-md border border-outline-variant font-mono text-mono-md text-on-surface focus:outline-none focus:border-primary"
               />
             </div>
           </div>
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between px-1">
-              <h4 className="font-headline text-sm font-bold text-[#dfe2ef]">Exercises &amp; Sets</h4>
-              <span className="font-metric text-[10px] text-[#86948a] uppercase">
-                {formData.exercises.length} Movements
+          <div className="flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between">
+              <h4 className="font-title text-title-md text-on-surface">Exercises &amp; sets</h4>
+              <span className="font-label text-label-sm text-on-surface-variant tabular-nums">
+                {formData.exercises.length} exercises
               </span>
             </div>
 
             {formData.exercises.map((ex, exIdx) => (
               <div
                 key={`${ex.exercise_id}-${exIdx}`}
-                className="bg-[#191f2e] border border-[#2b3548] rounded-xl p-3 flex flex-col gap-2.5"
+                className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm"
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="font-headline text-[14px] font-bold text-[#dfe2ef]">
+                <div className="flex items-center justify-between gap-gutter-sm">
+                  <div className="flex items-center gap-gutter-sm min-w-0">
+                    <span className="font-title text-title-md text-on-surface truncate">
                       {ex.canonical_name}
                     </span>
-                    <span className="px-2 py-0.5 rounded-md bg-[#4edea3]/10 text-[#4edea3] font-metric text-[9px] uppercase font-bold">
+                    <span className="px-gutter-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label text-label-sm shrink-0">
                       {ex.primary_muscle}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => onRemoveExercise(exIdx)}
-                    className="text-[#ff6e6e] hover:text-[#ff9999] text-xs flex items-center gap-1 font-headline font-semibold"
-                    title="Remove Entire Exercise"
+                    className="text-error hover:opacity-80 text-label-sm font-label inline-flex items-center gap-1 shrink-0"
+                    title="Remove entire exercise"
                   >
-                    <span className="material-symbols-outlined text-[16px]">delete</span>
+                    <span className="material-symbols-outlined text-body-md">delete_outline</span>
                     <span className="hidden sm:inline">Remove</span>
                   </button>
                 </div>
 
-                <div className="space-y-1.5">
-                  <div className="grid grid-cols-12 gap-2 px-2 text-[10px] font-metric uppercase text-[#86948a]">
+                <div className="flex flex-col gap-gutter-xs">
+                  <div className="grid grid-cols-12 gap-gutter-xs px-1 font-label text-label-sm text-on-surface-variant">
                     <span className="col-span-2">Set</span>
                     <span className="col-span-4">Weight (kg)</span>
                     <span className="col-span-3">Reps</span>
@@ -141,9 +148,9 @@ export default function WorkoutEditorModal({
                   {ex.sets.map((st, setIdx) => (
                     <div
                       key={st.id || `new-set-${setIdx}`}
-                      className="grid grid-cols-12 gap-2 items-center bg-[#0a0d14] p-1.5 rounded-lg border border-[#232938]"
+                      className="grid grid-cols-12 gap-gutter-xs items-center bg-surface-container p-gutter-xs rounded-md border border-outline-variant"
                     >
-                      <span className="col-span-2 font-metric text-xs font-bold text-[#dfe2ef] pl-1">
+                      <span className="col-span-2 font-mono text-body-sm font-bold text-on-surface pl-1 tabular-nums">
                         #{st.set_number}
                       </span>
                       <input
@@ -153,28 +160,32 @@ export default function WorkoutEditorModal({
                         onChange={(e) =>
                           onSetChange(exIdx, setIdx, 'weight_kg', parseFloat(e.target.value) || 0)
                         }
-                        className="col-span-4 h-8 px-2 bg-[#161a26] rounded border border-[#2b3548] text-xs font-metric text-[#4edea3] font-bold focus:outline-none focus:border-[#4edea3]"
+                        className="col-span-4 min-h-[36px] px-2 bg-surface-container-low rounded-sm border border-outline-variant text-body-sm font-mono text-primary font-bold focus:outline-none focus:border-primary"
                       />
                       <input
                         type="number"
                         value={st.reps}
-                        onChange={(e) => onSetChange(exIdx, setIdx, 'reps', parseInt(e.target.value, 10) || 0)}
-                        className="col-span-3 h-8 px-2 bg-[#161a26] rounded border border-[#2b3548] text-xs font-metric text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                        onChange={(e) =>
+                          onSetChange(exIdx, setIdx, 'reps', parseInt(e.target.value, 10) || 0)
+                        }
+                        className="col-span-3 min-h-[36px] px-2 bg-surface-container-low rounded-sm border border-outline-variant text-body-sm font-mono text-on-surface focus:outline-none focus:border-primary"
                       />
                       <input
                         type="number"
                         step="0.5"
                         value={st.rpe}
-                        onChange={(e) => onSetChange(exIdx, setIdx, 'rpe', parseFloat(e.target.value) || 8.0)}
-                        className="col-span-2 h-8 px-2 bg-[#161a26] rounded border border-[#2b3548] text-xs font-metric text-[#bbcabf] focus:outline-none focus:border-[#4edea3]"
+                        onChange={(e) =>
+                          onSetChange(exIdx, setIdx, 'rpe', parseFloat(e.target.value) || 8.0)
+                        }
+                        className="col-span-2 min-h-[36px] px-2 bg-surface-container-low rounded-sm border border-outline-variant text-body-sm font-mono text-on-surface-variant focus:outline-none focus:border-primary"
                       />
                       <button
                         type="button"
                         onClick={() => onRemoveSet(exIdx, setIdx)}
-                        className="col-span-1 text-[#86948a] hover:text-[#ff6e6e] flex justify-end"
-                        title="Remove Set"
+                        className="col-span-1 text-on-surface-variant hover:text-error flex justify-end"
+                        aria-label={`Remove set ${st.set_number}`}
                       >
-                        <span className="material-symbols-outlined text-[17px]">close</span>
+                        <span className="material-symbols-outlined text-title-md">close</span>
                       </button>
                     </div>
                   ))}
@@ -183,25 +194,25 @@ export default function WorkoutEditorModal({
                 <button
                   type="button"
                   onClick={() => onAddSet(exIdx)}
-                  className="w-full py-1.5 rounded-lg bg-[#232938] hover:bg-[#2c3447] text-[#4edea3] font-headline text-[11px] font-bold uppercase transition-colors flex items-center justify-center gap-1"
+                  className="w-full min-h-[36px] rounded-md bg-surface-container-high hover:bg-surface-container-highest text-primary font-label text-label-sm inline-flex items-center justify-center gap-1 border border-outline-variant"
                 >
-                  <span className="material-symbols-outlined text-[14px]">add</span>
-                  <span>Add Set</span>
+                  <span className="material-symbols-outlined text-body-md">add</span>
+                  <span>Add set</span>
                 </button>
               </div>
             ))}
           </div>
 
-          <div className="bg-[#191f2e] p-3.5 rounded-xl border border-[#2b3548] flex flex-col gap-2">
-            <span className="font-headline text-xs font-bold text-[#dfe2ef] flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[#4edea3] text-[16px]">add_circle</span>
-              <span>Add a Missed Exercise</span>
+          <div className="bg-surface-container-low p-gutter-md rounded-md border border-outline-variant flex flex-col gap-gutter-sm">
+            <span className="font-label text-label-sm text-on-surface inline-flex items-center gap-1.5">
+              <span className="material-symbols-outlined text-primary text-title-md">add_circle</span>
+              <span>Add a missed exercise</span>
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-gutter-sm">
               <select
                 value={selectedAddExerciseId}
                 onChange={(e) => onSelectAddExercise(e.target.value)}
-                className="flex-1 h-10 px-3 bg-[#0a0d14] rounded-lg border border-[#2b3548] text-xs text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+                className="flex-1 min-h-[42px] px-gutter-md bg-surface-container rounded-md border border-outline-variant text-body-sm text-on-surface focus:outline-none focus:border-primary"
               >
                 {availableExercises.map((e) => (
                   <option key={e.id} value={e.id}>
@@ -212,7 +223,7 @@ export default function WorkoutEditorModal({
               <button
                 type="button"
                 onClick={onAddMissedExercise}
-                className="h-10 px-3.5 rounded-lg bg-[#262f3e] hover:bg-[#344054] text-[#4edea3] text-xs font-headline font-bold uppercase"
+                className="min-h-[42px] px-gutter-lg rounded-md bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-primary font-label text-label-sm"
               >
                 Add
               </button>
@@ -220,12 +231,12 @@ export default function WorkoutEditorModal({
           </div>
         </div>
 
-        <div className="p-3 bg-[#121620] border-t border-[#242b3d] flex items-center justify-between gap-3">
+        <div className="p-gutter-md bg-surface-container-low border-t border-outline-variant flex items-center justify-between gap-gutter-sm">
           <button
             type="button"
             onClick={onClose}
             disabled={isSaving}
-            className="py-2.5 px-4 rounded-xl bg-[#242b3d] hover:bg-[#344054] text-xs font-headline font-bold text-[#dfe2ef]"
+            className="min-h-[44px] px-gutter-lg rounded-md bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant font-label text-label-lg text-on-surface"
           >
             Cancel
           </button>
@@ -233,17 +244,17 @@ export default function WorkoutEditorModal({
             type="button"
             onClick={onSave}
             disabled={isSaving}
-            className="flex-1 py-2.5 rounded-xl bg-[#4edea3] hover:bg-[#10b981] text-[#003824] text-xs font-headline font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow-md disabled:opacity-50"
+            className="flex-1 min-h-[44px] rounded-md bg-primary-container hover:opacity-90 text-on-primary-container font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs disabled:opacity-50"
           >
             {isSaving ? (
               <>
-                <span className="animate-spin material-symbols-outlined text-[16px]">progress_activity</span>
-                <span>Saving &amp; Recalculating...</span>
+                <span className="w-4 h-4 border-2 border-on-primary-container border-t-transparent rounded-full animate-spin" />
+                <span>Saving...</span>
               </>
             ) : (
               <>
-                <span className="material-symbols-outlined text-[16px]">save</span>
-                <span>Save Changes &amp; Recalculate</span>
+                <span className="material-symbols-outlined text-title-md">save</span>
+                <span>Save changes</span>
               </>
             )}
           </button>

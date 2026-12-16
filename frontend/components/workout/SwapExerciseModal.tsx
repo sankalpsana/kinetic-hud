@@ -31,66 +31,75 @@ export default function SwapExerciseModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[60] flex items-center justify-center p-4 pt-safe pb-safe">
-      <div className="bg-[#1c1f29] rounded-2xl border border-[#353943] p-5 w-full max-w-md flex flex-col gap-4 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[#4edea3]">swap_horiz</span>
-            <h3 className="font-headline text-[18px] text-[#dfe2ef] font-semibold">Swap Movement</h3>
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[60] flex items-center justify-center p-page-margin pt-safe pb-safe">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="bg-surface-container rounded-lg border border-outline-variant p-gutter-xl w-full max-w-md flex flex-col gap-gutter-lg shadow-2xl"
+      >
+        <div className="flex items-center justify-between gap-gutter-sm">
+          <div className="flex items-center gap-gutter-sm">
+            <span className="material-symbols-outlined text-primary text-title-md" aria-hidden="true">
+              swap_horiz
+            </span>
+            <h3 className="font-headline text-headline-md text-on-surface">Swap movement</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center text-[#bbcabf] hover:text-[#dfe2ef]"
+            aria-label="Close swap dialog"
+            className="w-9 h-9 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-on-surface"
           >
-            <span className="material-symbols-outlined text-[20px]">close</span>
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              close
+            </span>
           </button>
         </div>
 
-        <p className="font-body text-[13px] text-[#86948a]">
+        <p className="font-body text-body-sm text-on-surface-variant">
           Search any exercise or machine to swap it in with form demos and saved weights.
         </p>
 
-        <div className="flex gap-2">
+        <div className="flex gap-gutter-sm">
           <input
             type="text"
-            placeholder="e.g. pendulum squat, seal row, bayesian curl..."
+            placeholder="e.g. pendulum squat, seal row, bayesian curl"
             value={swapQuery}
             onChange={(e) => onQueryChange(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && onSearch()}
-            className="flex-1 h-11 bg-[#181b25] border border-[#353943] rounded-lg px-3 font-body text-sm text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
+            className="flex-1 min-h-[44px] bg-surface-container-low border border-outline-variant rounded-md px-gutter-md font-body text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
           />
           <button
             type="button"
             onClick={onSearch}
             disabled={isMatching || !swapQuery.trim()}
-            className="h-11 px-4 rounded-lg bg-[#4edea3] text-[#003824] font-headline text-xs font-bold disabled:opacity-50"
+            className="min-h-[44px] px-gutter-lg rounded-md bg-surface-container-high border border-outline-variant text-on-surface font-label text-label-lg hover:bg-surface-container-highest disabled:opacity-50"
           >
-            {isMatching ? 'Resolving...' : 'Match'}
+            {isMatching ? 'Finding...' : 'Match'}
           </button>
         </div>
 
         {matchResult && (
-          <div className="flex flex-col gap-2 p-3 bg-[#181b25] rounded-xl border border-[#4edea3]/30">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-headline text-[15px] font-bold text-[#4edea3]">
+          <div className="flex flex-col gap-gutter-sm p-gutter-md bg-surface-container-low rounded-md border border-primary/40">
+            <div className="flex items-center justify-between gap-gutter-sm">
+              <span className="font-title text-title-md text-primary">
                 {matchResult.canonical_name}
               </span>
-              <span className="font-metric text-[10px] text-[#bbcabf] bg-[#262a34] px-2 py-0.5 rounded shrink-0">
-                Found Match
+              <span className="font-label text-label-sm text-on-secondary-container bg-secondary-container px-gutter-sm py-0.5 rounded-full shrink-0">
+                Ready
               </span>
             </div>
             {matchResult.source === 'ai_synthesized' && (
-              <span className="font-metric text-[10px] text-[#ffb95f]">
+              <span className="font-body text-body-sm text-tertiary">
                 Added new exercise with a matched form demo
               </span>
             )}
             <button
               type="button"
               onClick={onApply}
-              className="w-full h-10 mt-1 rounded-lg bg-[#4edea3] text-[#003824] font-headline text-xs font-bold"
+              className="w-full min-h-[44px] mt-1 rounded-md bg-primary-container text-on-primary-container font-label text-label-lg hover:opacity-90"
             >
-              Apply Movement Swap
+              Apply swap
             </button>
           </div>
         )}

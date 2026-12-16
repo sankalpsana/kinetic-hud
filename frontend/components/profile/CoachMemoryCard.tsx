@@ -26,16 +26,18 @@ export default function CoachMemoryCard({
   const hasAny = triggers.length > 0 || swaps.length > 0 || notes.length > 0;
 
   return (
-    <section className="bg-[#181b25] border border-[#2b3548] rounded-2xl p-4 flex flex-col gap-3.5 shadow-lg">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#4edea3]/10 border border-[#4edea3]/30 flex items-center justify-center shrink-0 mt-0.5">
-            <span className="material-symbols-outlined text-[#4edea3] text-[18px]">psychology</span>
-          </div>
+    <article className="rounded-lg bg-surface-container border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+      <header className="flex items-start justify-between gap-gutter-sm">
+        <div className="flex items-start gap-gutter-sm min-w-0">
+          <span className="w-9 h-9 rounded-md bg-secondary-container text-primary inline-flex items-center justify-center shrink-0 mt-0.5">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              psychology
+            </span>
+          </span>
           <div className="min-w-0">
-            <h2 className="font-headline text-sm font-bold text-[#dfe2ef]">Coach Memory</h2>
-            <p className="font-body text-[11px] text-[#86948a] leading-snug">
-              Soreness alerts, exercise swaps &amp; session notes your coach keeps in mind.
+            <h2 className="font-title text-title-md text-on-surface">Coach Memory</h2>
+            <p className="font-body text-body-sm text-on-surface-variant leading-snug">
+              Soreness alerts, preferred swaps &amp; notes your coach keeps in mind.
             </p>
           </div>
         </div>
@@ -44,38 +46,38 @@ export default function CoachMemoryCard({
             type="button"
             disabled={isUpdating}
             onClick={() => onClear('all', '')}
-            className="shrink-0 font-metric text-[10px] font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-lg bg-[#262a34] hover:bg-[#ef4444]/15 text-[#bbcabf] hover:text-[#ffb4ab] border border-[#353943] disabled:opacity-50 transition-colors"
+            className="shrink-0 min-h-[34px] px-gutter-md rounded-md bg-surface-container-high hover:bg-error-container/40 text-on-surface-variant hover:text-error border border-outline-variant font-label text-label-sm disabled:opacity-50 transition-colors duration-state-change"
           >
-            Clear All
+            Clear all
           </button>
         )}
-      </div>
+      </header>
 
       {!hasAny ? (
-        <div className="rounded-xl bg-[#111520] border border-[#252c3d] px-3.5 py-3 text-xs text-[#86948a] leading-relaxed">
+        <div className="rounded-md bg-surface-container-low border border-outline-variant px-gutter-md py-gutter-md font-body text-body-sm text-on-surface-variant leading-relaxed">
           No saved soreness alerts, swaps, or session notes yet. As you swap exercises or log notes
           during a workout, your coach will remember them automatically.
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-gutter-md">
           {triggers.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <span className="font-metric text-[10px] font-bold uppercase tracking-wider text-[#f59e0b]">
-                Soreness Watch
+            <div className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-sm text-tertiary uppercase">
+                Soreness watch
               </span>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-gutter-xs">
                 {triggers.map((item) => {
                   const key = item.tag || item.note;
                   const until = formatShortDate(item.expires_at);
                   return (
                     <span
                       key={key}
-                      className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-[#f59e0b]/10 border border-[#f59e0b]/30 text-[11px] text-[#fde68a]"
+                      className="inline-flex items-center gap-gutter-xs pl-gutter-md pr-gutter-xs py-1 rounded-full bg-surface-container-low border border-outline-variant text-body-sm text-tertiary"
                     >
                       <span className="leading-snug">
                         {item.note || item.tag}
                         {until ? (
-                          <span className="text-[10px] text-[#f59e0b]/80 ml-1">· until {until}</span>
+                          <span className="text-on-surface-variant ml-1">· until {until}</span>
                         ) : null}
                       </span>
                       <button
@@ -83,9 +85,9 @@ export default function CoachMemoryCard({
                         disabled={isUpdating}
                         onClick={() => onClear('soreness', key)}
                         aria-label={`Dismiss soreness ${key}`}
-                        className="w-4 h-4 rounded flex items-center justify-center text-[#fde68a]/80 hover:text-white hover:bg-[#f59e0b]/30 disabled:opacity-50"
+                        className="w-5 h-5 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high disabled:opacity-50"
                       >
-                        <span className="material-symbols-outlined text-[13px]">close</span>
+                        <span className="material-symbols-outlined text-[14px]">close</span>
                       </button>
                     </span>
                   );
@@ -95,28 +97,30 @@ export default function CoachMemoryCard({
           )}
 
           {swaps.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <span className="font-metric text-[10px] font-bold uppercase tracking-wider text-[#4edea3]">
-                Preferred Swaps
+            <div className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-sm text-primary uppercase">
+                Preferred swaps
               </span>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-gutter-xs">
                 {swaps.map((sw) => {
                   const key = `${sw.avoided}->${sw.preferred}`;
                   return (
                     <div
                       key={key}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#111520] border border-[#252c3d] text-xs"
+                      className="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm"
                     >
-                      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                        <span className="text-[#86948a] line-through break-words">{sw.avoided}</span>
-                        <span className="material-symbols-outlined text-[#4edea3] text-[14px] shrink-0">
+                      <div className="flex items-center gap-gutter-xs min-w-0 flex-wrap">
+                        <span className="text-on-surface-variant line-through break-words">
+                          {sw.avoided}
+                        </span>
+                        <span className="material-symbols-outlined text-primary text-body-md shrink-0">
                           arrow_forward
                         </span>
-                        <span className="text-[#dfe2ef] font-medium break-words">
+                        <span className="text-on-surface font-medium break-words">
                           {sw.preferred}
                         </span>
                         {sw.count > 1 && (
-                          <span className="font-metric text-[10px] px-1.5 py-0.5 rounded bg-[#262a34] text-[#4edea3]">
+                          <span className="font-mono text-label-sm px-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container tabular-nums">
                             ×{sw.count}
                           </span>
                         )}
@@ -126,9 +130,9 @@ export default function CoachMemoryCard({
                         disabled={isUpdating}
                         onClick={() => onClear('swap', key)}
                         aria-label={`Dismiss swap ${sw.avoided} to ${sw.preferred}`}
-                        className="shrink-0 w-6 h-6 rounded flex items-center justify-center text-[#86948a] hover:text-[#ffb4ab] hover:bg-[#262a34] disabled:opacity-50"
+                        className="shrink-0 w-7 h-7 rounded-sm inline-flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-surface-container-high disabled:opacity-50"
                       >
-                        <span className="material-symbols-outlined text-[15px]">close</span>
+                        <span className="material-symbols-outlined text-body-md">close</span>
                       </button>
                     </div>
                   );
@@ -138,23 +142,23 @@ export default function CoachMemoryCard({
           )}
 
           {notes.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <span className="font-metric text-[10px] font-bold uppercase tracking-wider text-[#bbcabf]">
-                Recent Notes
+            <div className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-sm text-on-surface-variant uppercase">
+                Recent notes
               </span>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-gutter-xs">
                 {notes.map((n, idx) => {
                   const key = n.logged_at || n.note;
                   const dt = formatShortDate(n.logged_at);
                   return (
                     <div
                       key={`${key}-${idx}`}
-                      className="flex items-start justify-between gap-2 px-3 py-2 rounded-lg bg-[#111520] border border-[#252c3d] text-xs"
+                      className="flex items-start justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm"
                     >
                       <div className="min-w-0">
-                        <p className="text-[#dfe2ef] leading-snug break-words">{n.note}</p>
+                        <p className="text-on-surface leading-snug break-words">{n.note}</p>
                         {(dt || n.split_type) && (
-                          <span className="font-metric text-[10px] text-[#86948a]">
+                          <span className="font-body text-[11px] text-on-surface-variant">
                             {[n.split_type?.replace(/_/g, ' '), dt].filter(Boolean).join(' • ')}
                           </span>
                         )}
@@ -164,9 +168,9 @@ export default function CoachMemoryCard({
                         disabled={isUpdating}
                         onClick={() => onClear('note', key)}
                         aria-label="Dismiss note"
-                        className="shrink-0 w-6 h-6 rounded flex items-center justify-center text-[#86948a] hover:text-[#ffb4ab] hover:bg-[#262a34] disabled:opacity-50"
+                        className="shrink-0 w-7 h-7 rounded-sm inline-flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-surface-container-high disabled:opacity-50"
                       >
-                        <span className="material-symbols-outlined text-[15px]">close</span>
+                        <span className="material-symbols-outlined text-body-md">close</span>
                       </button>
                     </div>
                   );
@@ -176,6 +180,6 @@ export default function CoachMemoryCard({
           )}
         </div>
       )}
-    </section>
+    </article>
   );
 }

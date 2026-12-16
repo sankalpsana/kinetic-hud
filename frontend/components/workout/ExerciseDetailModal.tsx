@@ -7,16 +7,16 @@ import type { ExerciseItem } from '@/types/workout';
 
 function formatStabilityLabel(tier?: string): string {
   const t = (tier || 'S').toUpperCase();
-  if (t === 'S' || t === 'A') return 'High Stability';
-  if (t === 'B') return 'Moderate Stability';
-  return 'Free-Motion';
+  if (t === 'S' || t === 'A') return 'High stability';
+  if (t === 'B') return 'Moderate stability';
+  return 'Free-motion';
 }
 
 function formatBiasLabel(profile?: string): string {
   const p = (profile || 'lengthened').toLowerCase();
-  if (p === 'shortened') return 'Peak Squeeze';
-  if (p === 'even') return 'Even Tension';
-  return 'Deep Stretch';
+  if (p === 'shortened') return 'Peak squeeze';
+  if (p === 'even') return 'Even tension';
+  return 'Deep stretch';
 }
 
 interface ExerciseDetailModalProps {
@@ -50,7 +50,7 @@ export default function ExerciseDetailModal({
       setFlaggedId(exercise.exercise_id);
       onFlagged?.(exercise.exercise_id);
     } catch (err) {
-      console.error('Failed to report wrong GIF:', err);
+      console.error('Failed to report wrong demo:', err);
     } finally {
       setIsFlagging(false);
     }
@@ -61,34 +61,34 @@ export default function ExerciseDetailModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-exercise-title"
-      className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-4 pt-safe pb-safe bg-black/85 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-page-margin pt-safe pb-safe bg-black/85 backdrop-blur-md overflow-y-auto"
     >
-      <div className="relative my-auto w-full max-w-lg bg-[#141824] rounded-2xl border border-[#353943] shadow-2xl p-5 flex flex-col gap-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">
-        <div className="flex items-start justify-between gap-3 border-b border-[#262a34] pb-3">
-          <div className="flex flex-col">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-metric text-[10px] uppercase font-bold text-[#4edea3] px-2 py-0.5 rounded bg-[#4edea3]/10 border border-[#4edea3]/20">
+      <div className="relative my-auto w-full max-w-md bg-surface-container rounded-lg border border-outline-variant shadow-2xl p-gutter-xl flex flex-col gap-gutter-lg max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <div className="flex items-start justify-between gap-gutter-md border-b border-outline-variant pb-gutter-md">
+          <div className="flex flex-col gap-gutter-xs">
+            <div className="flex flex-wrap items-center gap-gutter-xs">
+              <span className="font-label text-label-sm text-on-secondary-container px-gutter-sm py-0.5 rounded-full bg-secondary-container">
                 {formatStabilityLabel(exercise.stability_tier)}
               </span>
-              <span className="font-metric text-[10px] uppercase font-semibold text-[#93c5fd] px-2 py-0.5 rounded bg-[#93c5fd]/10 border border-[#93c5fd]/20">
+              <span className="font-label text-label-sm text-on-surface-variant px-gutter-sm py-0.5 rounded-full bg-surface-container-high border border-outline-variant">
                 {formatBiasLabel(exercise.resistance_profile)}
               </span>
             </div>
-            <h2 id="modal-exercise-title" className="font-headline text-[20px] font-bold text-[#dfe2ef] mt-1">
+            <h2 id="modal-exercise-title" className="font-headline text-headline-md text-on-surface mt-0.5">
               {exercise.name}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#262a34] text-[#bbcabf] hover:text-[#dfe2ef] active:scale-95 transition-all"
+            className="w-9 h-9 flex items-center justify-center rounded-full bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface shrink-0"
             aria-label="Close form guide"
           >
-            <span className="material-symbols-outlined text-[20px]">close</span>
+            <span className="material-symbols-outlined text-title-md">close</span>
           </button>
         </div>
 
-        <div className="relative w-full h-52 sm:h-64 rounded-xl overflow-hidden bg-white border border-[#262a34] shadow-inner shrink-0 flex items-center justify-center">
+        <div className="relative w-full h-52 rounded-md overflow-hidden bg-surface-container-lowest border border-outline-variant shrink-0 flex items-center justify-center">
           {mediaSrc && !imgFailed ? (
             /* eslint-disable-next-line @next/next/no-img-element */
             <img
@@ -98,73 +98,67 @@ export default function ExerciseDetailModal({
               className="w-full h-full object-contain"
             />
           ) : (
-            <div className="w-full h-full bg-[#131722] flex items-center justify-center">
+            <div className="w-full h-full bg-surface-container-lowest flex items-center justify-center">
               <AnatomicalSilhouette targetMuscle={exercise.target_muscle_svg_tag || exercise.primary_muscle} />
             </div>
           )}
-          <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/70 backdrop-blur-sm text-[10px] font-metric text-[#4edea3] font-bold">
-            {mediaSrc && !imgFailed ? 'LIVE FORM DEMO' : 'ANATOMICAL PREVIEW'}
-          </div>
 
           <button
             type="button"
             onClick={handleReportWrongGif}
             disabled={isFlagging || flagDone}
-            className={`absolute bottom-2 right-2 px-2.5 py-1 rounded-lg text-[10px] font-metric font-bold uppercase flex items-center gap-1 shadow transition-all ${
+            className={`absolute bottom-gutter-sm right-gutter-sm px-gutter-md py-gutter-xs rounded-full font-label text-label-sm inline-flex items-center gap-gutter-xs transition-colors ${
               flagDone
-                ? 'bg-[#ef4444] text-white'
-                : 'bg-[#0f131c]/85 hover:bg-[#ef4444] text-[#ffb95f] hover:text-white border border-[#ffb95f]/40'
+                ? 'bg-error-container text-on-error-container'
+                : 'bg-surface-container/90 hover:bg-error-container text-tertiary hover:text-on-error-container border border-outline-variant'
             }`}
           >
-            <span className="material-symbols-outlined text-[13px]">flag</span>
-            <span>{flagDone ? 'Reported for Review' : isFlagging ? 'Reporting...' : 'Wrong Demo Video?'}</span>
+            <span className="material-symbols-outlined text-[14px]">flag</span>
+            <span>{flagDone ? 'Reported' : isFlagging ? 'Reporting...' : 'Wrong demo?'}</span>
           </button>
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-gutter-xs">
           <div className="flex items-center justify-between">
-            <span className="font-metric text-[11px] text-[#86948a] uppercase font-bold tracking-wider">
-              Target Muscle Focus
+            <span className="font-label text-label-sm text-on-surface-variant uppercase">
+              Target muscle focus
             </span>
-            <span className="font-metric text-xs text-[#4edea3] font-bold uppercase">
+            <span className="font-label text-label-sm text-primary">
               {exercise.target_division?.replace(/_/g, ' ') || exercise.primary_muscle}
             </span>
           </div>
           <AnatomicalSilhouette targetMuscle={exercise.target_muscle_svg_tag || exercise.primary_muscle} />
         </div>
 
-        <div className="flex flex-col gap-3 bg-[#181b25] p-4 rounded-xl border border-[#262a34]">
-          <div className="flex items-center gap-2 text-[#ffb95f]">
-            <span className="material-symbols-outlined text-[18px]">speed</span>
-            <h3 className="font-metric text-xs font-bold uppercase tracking-wider">
-              Rep Speed &amp; Timing
-            </h3>
+        <div className="flex flex-col gap-gutter-md bg-surface-container-low p-gutter-lg rounded-md border border-outline-variant">
+          <div className="flex items-center gap-gutter-xs text-tertiary">
+            <span className="material-symbols-outlined text-title-md">speed</span>
+            <h3 className="font-label text-label-sm uppercase">Rep speed &amp; timing</h3>
           </div>
-          <p className="font-body text-[13px] text-[#dfe2ef] font-medium leading-relaxed bg-[#262a34]/60 p-2.5 rounded-lg border border-[#353943]">
-            {exercise.tempo_recommendation || '3s lower under control, 1s stretch pause, strong push/pull up'}
+          <p className="font-body text-body-sm text-on-surface leading-relaxed bg-surface-container p-gutter-md rounded-md border border-outline-variant">
+            {exercise.tempo_recommendation || '3s lower under control, 1s stretch pause, strong drive'}
           </p>
 
-          <div className="flex items-center gap-2 text-[#4edea3] pt-1">
-            <span className="material-symbols-outlined text-[18px]">fitness_center</span>
-            <h3 className="font-metric text-xs font-bold uppercase tracking-wider">
-              Form Tips
-            </h3>
+          <div className="flex items-center gap-gutter-xs text-primary">
+            <span className="material-symbols-outlined text-title-md">fitness_center</span>
+            <h3 className="font-label text-label-sm uppercase">Form tips</h3>
           </div>
-          <p className="font-body text-[13px] text-[#bbcabf] italic leading-relaxed">
+          <p className="font-body text-body-sm text-on-surface-variant leading-relaxed">
             &ldquo;{exercise.biomechanical_cue}&rdquo;
           </p>
 
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#262a34]">
+          <div className="grid grid-cols-2 gap-gutter-sm pt-gutter-sm border-t border-outline-variant">
             <div className="flex flex-col">
-              <span className="font-metric text-[10px] text-[#86948a] uppercase">Sets &amp; Reps</span>
-              <span className="font-metric text-sm font-bold text-[#dfe2ef]">
-                {exercise.sets} sets × {exercise.target_reps} reps
+              <span className="font-label text-label-sm text-on-surface-variant">Sets &amp; reps</span>
+              <span className="font-mono text-mono-md tabular-nums text-on-surface">
+                {exercise.sets} × {exercise.target_reps}
               </span>
             </div>
             <div className="flex flex-col">
-              <span className="font-metric text-[10px] text-[#86948a] uppercase">Recommended Rest</span>
-              <span className="font-metric text-sm font-bold text-[#dfe2ef]">
-                {Math.floor((exercise.rest_seconds || 120) / 60)}:00 min
+              <span className="font-label text-label-sm text-on-surface-variant">Rest timer</span>
+              <span className="font-mono text-mono-md tabular-nums text-on-surface">
+                {Math.floor((exercise.rest_seconds || 120) / 60)}:
+                {String((exercise.rest_seconds || 120) % 60).padStart(2, '0')}
               </span>
             </div>
           </div>
@@ -173,10 +167,10 @@ export default function ExerciseDetailModal({
         <button
           type="button"
           onClick={onClose}
-          className="w-full h-12 rounded-xl bg-[#4edea3] text-[#003824] font-headline text-sm font-bold flex items-center justify-center gap-2 active:scale-98 transition-all shadow-lg shadow-[#4edea3]/20"
+          className="w-full min-h-[48px] rounded-md bg-primary-container text-on-primary-container font-label text-label-lg inline-flex items-center justify-center gap-gutter-sm hover:opacity-90"
         >
-          <span>GOT IT • BACK TO WORKOUT</span>
-          <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+          <span>Back to workout</span>
+          <span className="material-symbols-outlined text-title-md">arrow_forward</span>
         </button>
       </div>
     </div>

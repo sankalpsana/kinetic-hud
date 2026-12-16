@@ -30,7 +30,6 @@ function SummaryContent() {
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [pastSessions, setPastSessions] = useState<PastSession[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(true);
-  const [csvStatus, setCsvStatus] = useState<string>('idle');
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
 
   const [availableExercises, setAvailableExercises] = useState<CanonicalExerciseOption[]>([]);
@@ -89,7 +88,7 @@ function SummaryContent() {
             particleCount: 40,
             spread: 55,
             origin: { y: 0.6 },
-            colors: ['#4edea3', '#10b981', '#93c5fd'],
+            colors: ['#78FFBD', '#2EE59D', '#98D3B1'],
           });
         } catch {
           // Ignore
@@ -124,34 +123,6 @@ function SummaryContent() {
       mounted = false;
     };
   }, [authLoading, user, isCompletedLaunch, fetchSessions]);
-
-  const handleExportCSV = () => {
-    if (!summary) return;
-    try {
-      const headers = ['Exercise Name', 'Status', 'Next Cycle Verdict', 'Biomechanical Recommendation'];
-      const rows = summary.progression_verdicts.map((v) => [
-        `"${v.exercise_name}"`,
-        `"${v.status}"`,
-        `"${v.verdict_badge}"`,
-        `"${v.recommendation.replace(/"/g, '""')}"`,
-      ]);
-      const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.setAttribute('href', url);
-      link.setAttribute('download', `kinetic_hud_${summary.split_type || 'workout'}_${Date.now()}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
-      setCsvStatus('downloaded');
-      setTimeout(() => setCsvStatus('idle'), 3000);
-      showToast('CSV Exported Successfully');
-    } catch (err) {
-      console.error('CSV export failed:', err);
-    }
-  };
 
   const handleConfirmDelete = async () => {
     if (!sessionToDelete) return;
@@ -324,54 +295,58 @@ function SummaryContent() {
     <>
       <HUDHeader title="Logbook" />
 
-      <main className="flex flex-col relative w-full pt-hud pb-hud-sticky px-4 max-w-lg mx-auto">
+      <main className="flex-1 w-full max-w-md mx-auto pt-hud pb-hud-sticky px-page-margin flex flex-col gap-gutter-lg">
         {authLoading ? (
-          <div className="py-20 flex flex-col items-center gap-3">
-            <span className="animate-spin material-symbols-outlined text-[#4edea3] text-[32px]">
-              progress_activity
-            </span>
+          <div className="py-20 flex flex-col items-center gap-gutter-sm">
+            <span className="w-8 h-8 border-2 border-primary-container border-t-transparent rounded-full animate-spin" />
           </div>
         ) : (
-          <div className="flex flex-col w-full space-y-4">
-            {/* Top-Level Tab Switcher */}
-            <div className="flex items-center p-1 bg-[#141824] border border-[#242b3d] rounded-2xl shadow-md">
+          <div className="flex flex-col w-full gap-gutter-lg">
+            {/* Sub-navigation Tabs */}
+            <div
+              className="grid grid-cols-2 gap-gutter-xs p-gutter-xs rounded-md bg-surface-container-low border border-outline-variant"
+              role="tablist"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === 'recap'}
                 onClick={() => setActiveTab('recap')}
-                className={`flex-1 py-2.5 rounded-xl font-headline text-xs font-bold uppercase transition-all flex items-center justify-center gap-1.5 ${
+                className={`min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change ${
                   activeTab === 'recap'
-                    ? 'bg-[#4edea3] text-[#003824] shadow-md'
-                    : 'text-[#86948a] hover:text-[#dfe2ef]'
+                    ? 'bg-secondary-container text-on-secondary-container'
+                    : 'text-on-surface-variant hover:text-on-surface'
                 }`}
               >
-                <span className="material-symbols-outlined text-[17px]">insights</span>
-                <span>Today&apos;s Recap</span>
+                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                  trending_up
+                </span>
+                <span>Today&apos;s recap</span>
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === 'history'}
                 onClick={() => {
                   setActiveTab('history');
                   fetchSessions();
                 }}
-                className={`flex-1 py-2.5 rounded-xl font-headline text-xs font-bold uppercase transition-all flex items-center justify-center gap-1.5 ${
+                className={`min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change ${
                   activeTab === 'history'
-                    ? 'bg-[#4edea3] text-[#003824] shadow-md'
-                    : 'text-[#86948a] hover:text-[#dfe2ef]'
+                    ? 'bg-secondary-container text-on-secondary-container'
+                    : 'text-on-surface-variant hover:text-on-surface'
                 }`}
               >
-                <span className="material-symbols-outlined text-[17px]">history</span>
-                <span>History Logbook</span>
-                {pastSessions.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-[#003824] text-[#4edea3]">
-                    {pastSessions.length}
-                  </span>
-                )}
+                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                  history
+                </span>
+                <span className="tabular-nums">History ({pastSessions.length})</span>
               </button>
             </div>
 
             {feedbackToast && (
-              <div className="p-3 bg-[#003824] border border-[#4edea3] text-[#4edea3] rounded-xl text-xs font-metric font-semibold flex items-center gap-2 shadow-lg">
-                <span className="material-symbols-outlined text-[18px]">check_circle</span>
+              <div className="p-gutter-md bg-secondary-container border border-primary/50 text-primary rounded-md text-body-sm flex items-center gap-gutter-sm">
+                <span className="material-symbols-outlined text-title-md">check_circle</span>
                 <span>{feedbackToast}</span>
               </div>
             )}
@@ -388,43 +363,35 @@ function SummaryContent() {
                     }}
                   />
 
-                  <div className="flex items-center gap-3 pt-2">
-                    <button
-                      type="button"
-                      onClick={handleExportCSV}
-                      className="flex-1 h-12 rounded-xl bg-[#262a34] text-[#dfe2ef] font-headline text-xs font-bold flex items-center justify-center gap-2 border border-[#353943] active:scale-95 transition-all hover:bg-[#31353f]"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">
-                        {csvStatus === 'downloaded' ? 'check' : 'file_download'}
-                      </span>
-                      <span>{csvStatus === 'downloaded' ? 'EXPORTED' : 'EXPORT CSV'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => router.push('/readiness')}
-                      className="flex-[1.5] h-12 rounded-xl bg-[#4edea3] text-[#003824] font-headline text-sm font-bold flex items-center justify-center gap-2 active:scale-95 transition-all shadow-lg shadow-[#4edea3]/20"
-                    >
-                      <span>DONE • TRAIN HOME</span>
-                      <span className="material-symbols-outlined text-[18px]">home</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => router.push('/readiness')}
+                    className="w-full min-h-[48px] px-gutter-xl rounded-md bg-primary-container hover:opacity-90 text-on-primary-container font-label text-label-lg inline-flex items-center justify-center gap-gutter-sm active:scale-[0.98] transition-all"
+                  >
+                    <span>Back to Train</span>
+                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      home
+                    </span>
+                  </button>
                 </>
               ) : (
-                <div className="p-8 text-center bg-[#181b25] border border-[#2b3548] rounded-2xl flex flex-col items-center gap-3">
-                  <span className="material-symbols-outlined text-[#86948a] text-[40px]">insights</span>
-                  <h2 className="font-headline text-base text-[#dfe2ef] font-semibold">
-                    No Completed Recap Yet
+                <div className="p-gutter-xl text-center bg-surface-container border border-outline-variant rounded-lg flex flex-col items-center gap-gutter-md">
+                  <span className="material-symbols-outlined text-on-surface-variant text-[36px]">
+                    insights
+                  </span>
+                  <h2 className="font-title text-title-md text-on-surface">
+                    No workout recap yet
                   </h2>
-                  <p className="font-body text-xs text-[#86948a] max-w-xs">
-                    Finish a workout to see weight progression goals and muscle recovery times.
+                  <p className="font-body text-body-sm text-on-surface-variant max-w-xs">
+                    Finish a workout to see your next-session weight targets and recovery estimates.
                   </p>
                   <button
                     type="button"
                     onClick={() => router.push('/readiness')}
-                    className="mt-1 px-4 py-2.5 rounded-xl bg-[#4edea3] text-[#003824] font-headline text-xs font-bold uppercase"
+                    className="min-h-[44px] px-gutter-xl rounded-md bg-primary-container text-on-primary-container font-label text-label-lg inline-flex items-center gap-gutter-xs"
                   >
-                    Go to Train Check-in →
+                    <span>Go to Train</span>
+                    <span className="material-symbols-outlined text-title-md">arrow_forward</span>
                   </button>
                 </div>
               )
@@ -478,8 +445,8 @@ export default function SummaryPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#0f131c] flex items-center justify-center text-white">
-          <div className="w-8 h-8 border-2 border-[#4edea3] border-t-transparent rounded-full animate-spin" />
+        <div className="min-h-screen bg-surface flex items-center justify-center text-on-surface">
+          <div className="w-8 h-8 border-2 border-primary-container border-t-transparent rounded-full animate-spin" />
         </div>
       }
     >

@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import ExerciseMediaVisual from './ExerciseMediaVisual';
 import type { CompletedSet, ExerciseItem } from '@/types/workout';
 
@@ -18,20 +19,6 @@ interface StagingListProps {
   onStartWorkout: () => void;
 }
 
-function formatStabilityLabel(tier?: string): string {
-  const t = (tier || 'S').toUpperCase();
-  if (t === 'S' || t === 'A') return 'High Stability';
-  if (t === 'B') return 'Moderate Stability';
-  return 'Free-Motion';
-}
-
-function formatBiasLabel(profile?: string): string {
-  const p = (profile || 'lengthened').toLowerCase();
-  if (p === 'shortened') return 'Peak Squeeze';
-  if (p === 'even') return 'Even Tension';
-  return 'Deep Stretch';
-}
-
 export default function StagingList({
   splitName,
   focusSubtitle,
@@ -46,192 +33,221 @@ export default function StagingList({
   onDoNow,
   onStartWorkout,
 }: StagingListProps) {
+  const [showRationale, setShowRationale] = useState(false);
   const hasMidSessionProgress = completedSets.length > 0;
+  const totalEstimatedMins = Math.max(
+    15,
+    Math.round(
+      exercises.reduce((sum, ex) => sum + (ex.sets || 3) * (((ex.rest_seconds || 120) / 60) + 1), 0)
+    )
+  );
 
   return (
-    <div className="flex flex-col w-full gap-4">
-      {/* Personalized Gemini Coach Rationale Banner */}
-      {coachRationale && (
-        <div className="flex flex-col gap-1.5 bg-gradient-to-br from-[#16222c] to-[#131924] rounded-xl p-4 border border-[#4edea3]/35 shadow-md">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[#4edea3] text-[18px]">psychology</span>
-            <span className="font-metric text-[10px] text-[#4edea3] uppercase tracking-widest font-bold">
-              Coach Notes • Today&apos;s Rationale
+    <div className="flex flex-col w-full gap-gutter-lg">
+      {/* Workout Summary + Progressive Disclosure Coach Rationale */}
+      <article className="rounded-lg bg-surface-container border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+        <header className="flex flex-col gap-gutter-xs">
+          <div className="flex items-center justify-between gap-gutter-sm">
+            <span className="font-label text-label-sm text-primary uppercase tabular-nums">
+              {exercises.length} exercises • ~{totalEstimatedMins} min
             </span>
+            {adjustmentSummary && (
+              <span className="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label text-label-sm truncate max-w-[55%]">
+                Adjusted for today
+              </span>
+            )}
           </div>
-          <p className="font-body text-[13px] text-[#dfe2ef] leading-relaxed">
-            {coachRationale}
+          <h1 className="font-display text-display-md-mobile text-on-surface text-balance">
+            {splitName}
+          </h1>
+          <p className="font-body text-body-sm text-on-surface-variant text-pretty">
+            {focusSubtitle}
           </p>
-          {adjustmentSummary && (
-            <span className="font-metric text-[11px] text-[#ffb95f] pt-1 border-t border-[#262a34]/70">
-              {adjustmentSummary}
-            </span>
-          )}
-        </div>
-      )}
+        </header>
 
-      {/* Split Header Banner */}
-      <div className="flex flex-col gap-2 bg-[#1c1f29] rounded-xl p-4 border border-[#1F2937] shadow-sm">
-        <div className="flex items-center justify-between">
-          <span className="font-metric text-[10px] text-[#4edea3] tracking-widest uppercase font-bold px-2 py-0.5 rounded bg-[#4edea3]/10 border border-[#4edea3]/20">
-            Today&apos;s Workout Plan
-          </span>
-          <span className="font-metric text-xs text-[#bbcabf]">{exercises.length} MOVEMENTS</span>
-        </div>
-        <h1 className="font-headline text-[20px] text-[#dfe2ef] font-bold">{splitName}</h1>
-        <p className="font-body text-[13px] text-[#86948a] leading-relaxed">{focusSubtitle}</p>
-        <div className="flex items-center gap-2 mt-1 pt-2 border-t border-[#262a34]">
-          <span className="material-symbols-outlined text-[16px] text-[#4edea3]">science</span>
-          <span className="font-body text-[12px] text-[#bbcabf]">
-            2–3 focused sets per exercise • No wasted reps
-          </span>
-        </div>
-      </div>
+        {(coachRationale || adjustmentSummary) && (
+          <div className="pt-gutter-sm border-t border-outline-variant">
+            <button
+              type="button"
+              aria-expanded={showRationale}
+              onClick={() => setShowRationale((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-gutter-sm text-left"
+            >
+              <div className="flex items-center gap-gutter-xs">
+                <span className="material-symbols-outlined text-body-md text-primary" aria-hidden="true">
+                  auto_awesome
+                </span>
+                <span className="font-label text-label-sm text-on-surface">
+                  Why Smart Coach picked this plan
+                </span>
+              </div>
+              <span className="material-symbols-outlined text-title-md text-on-surface-variant" aria-hidden="true">
+                {showRationale ? 'expand_less' : 'expand_more'}
+              </span>
+            </button>
+
+            {showRationale && (
+              <div className="mt-gutter-sm flex flex-col gap-gutter-xs">
+                {coachRationale && (
+                  <p className="font-body text-body-sm text-on-surface-variant text-pretty leading-relaxed">
+                    {coachRationale}
+                  </p>
+                )}
+                {adjustmentSummary && (
+                  <p className="font-body text-body-sm text-tertiary text-pretty">
+                    {adjustmentSummary}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </article>
 
       {/* Prescribed Movements Cards */}
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-gutter-lg">
         {exercises.map((ex, idx) => {
           const exDone = completedSets.filter((s) => s.exercise_id === ex.exercise_id).length;
           const isExComplete = exDone >= (ex.sets || 3);
           const isCurrent = idx === currentExIndex;
 
           return (
-            <div
+            <article
               key={`${ex.exercise_id}-${idx}`}
-              className={`flex flex-col bg-[#181b25] rounded-xl p-4 gap-3 border shadow-sm ${
+              className={`rounded-lg bg-surface-container border overflow-hidden flex flex-col ${
                 isCurrent && hasMidSessionProgress
-                  ? 'border-[#4edea3]/50'
+                  ? 'border-primary/60'
                   : isExComplete
-                  ? 'border-[#10b981]/40'
-                  : 'border-[#1F2937]'
+                  ? 'border-secondary/60'
+                  : 'border-outline-variant'
               }`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-metric text-sm font-bold text-[#4edea3] w-6 shrink-0">
-                    {String(idx + 1).padStart(2, '0')}
-                  </span>
-                  <h3 className="font-headline text-[16px] text-[#dfe2ef] font-semibold truncate">
+              <div className="p-gutter-lg pb-gutter-md flex items-start justify-between gap-gutter-sm">
+                <div className="flex flex-col gap-gutter-xs min-w-0">
+                  <div className="flex flex-wrap items-center gap-gutter-sm">
+                    <span className="font-mono text-mono-md tabular-nums text-primary">
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <span className="px-gutter-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label text-label-sm">
+                      {ex.primary_muscle}
+                    </span>
+                    {hasMidSessionProgress && (
+                      <span
+                        className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm ${
+                          isExComplete
+                            ? 'bg-secondary-container text-primary'
+                            : exDone > 0
+                            ? 'bg-tertiary-container/20 text-tertiary'
+                            : 'bg-surface-container-high text-on-surface-variant'
+                        }`}
+                      >
+                        {isExComplete
+                          ? `Done ${exDone}/${ex.sets}`
+                          : exDone > 0
+                          ? `${exDone}/${ex.sets} done`
+                          : `0/${ex.sets} left`}
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="font-headline text-headline-md text-on-surface break-words">
                     {ex.name}
-                  </h3>
+                  </h2>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
+
+                {/* Keep Reorder & Swap Controls */}
+                <div className="flex items-center gap-gutter-xs shrink-0">
                   {hasMidSessionProgress && onDoNow && (
                     <button
                       type="button"
                       onClick={() => onDoNow(idx)}
-                      className="h-7 px-2 rounded bg-[#4edea3]/15 text-[#4edea3] border border-[#4edea3]/30 font-metric text-[10px] font-bold uppercase hover:bg-[#4edea3] hover:text-[#003824] transition-colors"
+                      className="min-h-[36px] px-gutter-sm rounded-md bg-secondary-container text-on-secondary-container border border-primary/40 font-label text-label-sm hover:opacity-90"
                     >
-                      Do Now
+                      Do now
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => onMoveExercise(idx, 'up')}
                     disabled={idx === 0}
-                    aria-label="Move up"
-                    className="w-7 h-7 flex items-center justify-center rounded bg-[#262a34] text-[#bbcabf] hover:text-[#dfe2ef] disabled:opacity-30 disabled:pointer-events-none"
+                    aria-label={`Move ${ex.name} up`}
+                    className="w-9 h-9 rounded-md bg-surface-container-high border border-outline-variant text-on-surface-variant inline-flex items-center justify-center hover:text-on-surface disabled:opacity-30 disabled:pointer-events-none"
                   >
-                    <span className="material-symbols-outlined text-[16px]">arrow_upward</span>
+                    <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                      arrow_upward
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onMoveExercise(idx, 'down')}
                     disabled={idx === exercises.length - 1}
-                    aria-label="Move down"
-                    className="w-7 h-7 flex items-center justify-center rounded bg-[#262a34] text-[#bbcabf] hover:text-[#dfe2ef] disabled:opacity-30 disabled:pointer-events-none"
+                    aria-label={`Move ${ex.name} down`}
+                    className="w-9 h-9 rounded-md bg-surface-container-high border border-outline-variant text-on-surface-variant inline-flex items-center justify-center hover:text-on-surface disabled:opacity-30 disabled:pointer-events-none"
                   >
-                    <span className="material-symbols-outlined text-[16px]">arrow_downward</span>
+                    <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                      arrow_downward
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenSwap(idx)}
-                    aria-label="Swap exercise"
-                    className="w-7 h-7 flex items-center justify-center rounded bg-[#262a34] text-[#4edea3] hover:bg-[#4edea3]/20"
+                    aria-label={`Swap ${ex.name}`}
+                    className="w-9 h-9 rounded-md bg-surface-container-high border border-outline-variant text-primary inline-flex items-center justify-center hover:bg-surface-container-highest"
                   >
-                    <span className="material-symbols-outlined text-[16px]">swap_horiz</span>
+                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      swap_horiz
+                    </span>
                   </button>
                 </div>
               </div>
 
-              {/* Scientific Badges + Logged Set Status */}
-              <div className="flex flex-wrap gap-1.5">
-                {hasMidSessionProgress && (
-                  <span
-                    className={`font-metric text-[10px] font-bold px-2 py-0.5 rounded border uppercase ${
-                      isExComplete
-                        ? 'bg-[#10b981]/20 text-[#4edea3] border-[#10b981]/40'
-                        : exDone > 0
-                        ? 'bg-[#ffb95f]/15 text-[#ffb95f] border-[#ffb95f]/35'
-                        : 'bg-[#262a34] text-[#bbcabf] border-[#353943]'
-                    }`}
-                  >
-                    {isExComplete
-                      ? `Done ${exDone}/${ex.sets}`
-                      : exDone > 0
-                      ? `${exDone}/${ex.sets} done`
-                      : `0/${ex.sets} pending`}
-                  </span>
-                )}
-                <span className="font-metric text-[10px] font-bold px-2 py-0.5 rounded bg-[#4edea3]/10 text-[#4edea3] border border-[#4edea3]/20 uppercase">
-                  {formatStabilityLabel(ex.stability_tier)}
-                </span>
-                <span className="font-metric text-[10px] font-bold px-2 py-0.5 rounded bg-[#93c5fd]/10 text-[#93c5fd] border border-[#93c5fd]/20 uppercase">
-                  {formatBiasLabel(ex.resistance_profile)}
-                </span>
-                {ex.target_division && (
-                  <span className="font-metric text-[10px] font-medium px-2 py-0.5 rounded bg-[#353943] text-[#bbcabf] uppercase">
-                    {ex.target_division.replace(/_/g, ' ')}
-                  </span>
-                )}
+              <div className="px-gutter-lg">
+                <ExerciseMediaVisual
+                  name={ex.name}
+                  primaryMuscle={ex.primary_muscle}
+                  targetMuscleSvgTag={ex.target_muscle_svg_tag}
+                  videoUrl={ex.video_url}
+                  gifUrl={ex.gif_url}
+                  posterUrl={ex.poster_image_url}
+                  biomechanicalCue={ex.biomechanical_cue}
+                  verificationStatus={ex.verification_status}
+                  showCueOverlay={true}
+                  onExpand={() => onExpandExercise(ex)}
+                />
               </div>
 
-              {/* Movement Visual with fallback to silhouette */}
-              <ExerciseMediaVisual
-                name={ex.name}
-                primaryMuscle={ex.primary_muscle}
-                targetMuscleSvgTag={ex.target_muscle_svg_tag}
-                videoUrl={ex.video_url}
-                gifUrl={ex.gif_url}
-                posterUrl={ex.poster_image_url}
-                biomechanicalCue={ex.biomechanical_cue}
-                verificationStatus={ex.verification_status}
-                showCueOverlay={true}
-                onExpand={() => onExpandExercise(ex)}
-              />
-
-              {/* Target Prescription & Rest */}
-              <div className="flex items-center justify-between pt-1 border-t border-[#262a34]">
-                <span className="font-body text-[13px] text-[#dfe2ef] font-medium">
-                  <span className="text-[#4edea3] font-bold">{ex.sets} hard sets</span> × {ex.target_reps} reps @{' '}
-                  {ex.target_weight_kg} kg
-                </span>
-                <span className="font-metric text-xs text-[#86948a]">
-                  Rest: {Math.floor((ex.rest_seconds || 120) / 60)}:
-                  {String((ex.rest_seconds || 120) % 60).padStart(2, '0')}
-                </span>
+              <div className="p-gutter-lg pt-gutter-md flex flex-col gap-gutter-xs">
+                <div className="flex items-center justify-between gap-gutter-sm">
+                  <span className="font-mono text-mono-md tabular-nums text-on-surface">
+                    {ex.sets} sets × {ex.target_reps} • {ex.target_weight_kg} kg
+                  </span>
+                  <span className="font-body text-body-sm text-on-surface-variant tabular-nums">
+                    Rest {Math.floor((ex.rest_seconds || 120) / 60)}:
+                    {String((ex.rest_seconds || 120) % 60).padStart(2, '0')}
+                  </span>
+                </div>
+                {ex.reasoning && (
+                  <p className="font-body text-body-sm text-on-surface-variant">
+                    {ex.reasoning}
+                  </p>
+                )}
               </div>
-
-              {ex.reasoning && (
-                <p className="font-body text-[11px] text-[#4edea3]/90 bg-[#4edea3]/5 px-2.5 py-1.5 rounded-lg border border-[#4edea3]/15">
-                  {ex.reasoning}
-                </p>
-              )}
-            </div>
+            </article>
           );
         })}
       </div>
 
-      {/* Bottom Sticky Action: Start or Resume Workout */}
-      <div className="fixed bottom-above-dock left-0 right-0 p-4 max-w-lg mx-auto bg-gradient-to-t from-[#0f131c] via-[#0f131c]/95 to-transparent z-40">
+      {/* Bottom Sticky Action */}
+      <div className="fixed bottom-above-dock left-0 right-0 px-page-margin py-gutter-sm max-w-md mx-auto bg-gradient-to-t from-surface via-surface/95 to-transparent z-40">
         <button
           type="button"
           onClick={onStartWorkout}
           disabled={exercises.length === 0}
-          className="w-full h-13 rounded-xl bg-[#4edea3] text-[#003824] font-headline text-base font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-lg shadow-[#4edea3]/20 disabled:opacity-50"
+          className="w-full inline-flex items-center justify-center gap-gutter-sm min-h-[52px] px-gutter-xl py-gutter-md rounded-md bg-primary-container text-on-primary-container font-label text-label-lg transition-all duration-state-change hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
         >
-          <span>{hasMidSessionProgress ? 'RESUME WORKOUT' : "START TODAY'S WORKOUT"}</span>
-          <span className="material-symbols-outlined text-[20px]">arrow_forward</span>
+          <span>{hasMidSessionProgress ? 'Resume workout' : "Start today's workout"}</span>
+          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+            arrow_forward
+          </span>
         </button>
       </div>
     </div>

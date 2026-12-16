@@ -6,15 +6,17 @@ import { api } from '@/lib/api';
 interface GeminiKeyVaultCardProps {
   hasKey: boolean;
   last4?: string | null;
+  embedded?: boolean;
   onStatusChange: (hasKey: boolean, last4: string | null) => void;
 }
 
 export default function GeminiKeyVaultCard({
   hasKey,
   last4,
+  embedded = false,
   onStatusChange,
 }: GeminiKeyVaultCardProps) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(embedded);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [showInput, setShowInput] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -36,7 +38,7 @@ export default function GeminiKeyVaultCard({
       onStatusChange(res.has_gemini_key, res.gemini_key_last4);
       setApiKeyInput('');
       setShowInput(false);
-      setStatusMsg(`Personal Gemini key verified and encrypted (••••${res.gemini_key_last4}).`);
+      setStatusMsg(`Personal Gemini key saved securely (••••${res.gemini_key_last4}).`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save Gemini API key.');
     } finally {
@@ -61,30 +63,30 @@ export default function GeminiKeyVaultCard({
   };
 
   return (
-    <section className="bg-[#181b25] rounded-xl border border-[#1F2937] overflow-hidden">
+    <div className="rounded-md bg-surface-container border border-outline-variant overflow-hidden">
       <button
         type="button"
         onClick={() => setIsOpen((v) => !v)}
         aria-expanded={isOpen}
-        className="w-full p-4 flex items-center justify-between gap-2 text-left hover:bg-[#1c1f29] transition-colors"
+        className="w-full p-gutter-md flex items-center justify-between gap-gutter-sm text-left hover:bg-surface-container-high/50 transition-colors"
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="material-symbols-outlined text-[#ffb95f] text-[19px]">vpn_key</span>
-          <h2 className="font-headline text-sm font-semibold text-[#dfe2ef]">Gemini Key</h2>
+        <div className="flex items-center gap-gutter-sm min-w-0">
+          <span className="material-symbols-outlined text-tertiary text-title-md">vpn_key</span>
+          <span className="font-title text-title-md text-on-surface">AI Coach Key</span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-gutter-sm shrink-0">
           <span
-            className={`px-2.5 py-0.5 rounded-full font-metric text-[10px] font-bold uppercase border ${
+            className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm ${
               hasKey
-                ? 'bg-[#003824] text-[#4edea3] border-[#4edea3]/40'
-                : 'bg-[#262a34] text-[#ffb95f] border-[#ffb95f]/40'
+                ? 'bg-secondary-container text-primary'
+                : 'bg-surface-container-high text-tertiary'
             }`}
           >
-            {hasKey ? `Active ••••${last4 || '****'}` : 'Using App Default'}
+            {hasKey ? `Active ••••${last4 || '****'}` : 'App default'}
           </span>
           <span
-            className={`material-symbols-outlined text-[18px] text-[#86948a] transition-transform ${
+            className={`material-symbols-outlined text-title-md text-on-surface-variant transition-transform ${
               isOpen ? 'rotate-180' : ''
             }`}
           >
@@ -94,37 +96,37 @@ export default function GeminiKeyVaultCard({
       </button>
 
       {isOpen && (
-        <div className="px-4 pb-4 pt-3 border-t border-[#1F2937] space-y-3">
-          <p className="font-body text-xs text-[#bbcabf]">
+        <div className="px-gutter-md pb-gutter-md pt-gutter-sm border-t border-outline-variant flex flex-col gap-gutter-sm">
+          <p className="font-body text-body-sm text-on-surface-variant">
             {hasKey
-              ? 'Your personal Google Gemini API key is saved securely and powers workouts and body scan photos.'
-              : 'Optional: Use your own Google Gemini API key when saved, or keep using the app default.'}
+              ? 'Your personal Google Gemini API key is encrypted and powers workout coaching and body scan photos.'
+              : 'Optional: Use your own Google Gemini API key, or keep using the app default.'}
           </p>
 
           {statusMsg && (
-            <div className="p-2.5 rounded-lg bg-[#003824] border border-[#4edea3]/60 text-[11px] font-metric text-[#4edea3]">
+            <div className="p-gutter-sm rounded-md bg-secondary-container border border-primary/50 text-body-sm text-primary">
               {statusMsg}
             </div>
           )}
 
           {errorMsg && (
-            <div className="p-2.5 rounded-lg bg-[#ef4444]/15 border border-[#ef4444]/40 text-[11px] text-[#ffb4ab]">
+            <div className="p-gutter-sm rounded-md bg-error-container/40 border border-error/40 text-body-sm text-error">
               {errorMsg}
             </div>
           )}
 
           {!showInput ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-gutter-sm">
               <button
                 type="button"
                 onClick={() => {
                   setShowInput(true);
                   setErrorMsg(null);
                 }}
-                className="px-3 py-1.5 rounded-lg bg-[#262a34] hover:bg-[#31353f] text-xs font-headline font-semibold text-[#dfe2ef] border border-[#353943] flex items-center gap-1.5"
+                className="min-h-[40px] px-gutter-md rounded-md bg-surface-container-high hover:bg-surface-container-highest text-label-sm font-label text-on-surface border border-outline-variant inline-flex items-center gap-gutter-xs"
               >
-                <span className="material-symbols-outlined text-[15px] text-[#4edea3]">key</span>
-                <span>{hasKey ? 'Change Key' : 'Add Personal Key'}</span>
+                <span className="material-symbols-outlined text-body-md text-primary">key</span>
+                <span>{hasKey ? 'Change key' : 'Add personal key'}</span>
               </button>
 
               {hasKey && (
@@ -132,31 +134,31 @@ export default function GeminiKeyVaultCard({
                   type="button"
                   disabled={deleting}
                   onClick={handleDelete}
-                  className="px-3 py-1.5 rounded-lg bg-[#262a34] hover:bg-[#3d1f24] text-xs font-metric text-[#ffb4ab] border border-[#353943] flex items-center gap-1 disabled:opacity-50"
+                  className="min-h-[40px] px-gutter-md rounded-md bg-surface-container-high hover:bg-error-container/30 text-label-sm font-label text-error border border-outline-variant inline-flex items-center gap-gutter-xs disabled:opacity-50"
                 >
-                  <span className="material-symbols-outlined text-[15px]">delete</span>
-                  <span>{deleting ? 'Removing...' : 'Use App Default'}</span>
+                  <span className="material-symbols-outlined text-body-md">delete_outline</span>
+                  <span>{deleting ? 'Removing...' : 'Use app default'}</span>
                 </button>
               )}
             </div>
           ) : (
-            <div className="space-y-2 pt-1">
+            <div className="flex flex-col gap-gutter-sm pt-1">
               <input
                 type="password"
                 value={apiKeyInput}
                 onChange={(e) => setApiKeyInput(e.target.value)}
                 placeholder="Paste Google AI Studio key (AIza...)"
                 autoComplete="off"
-                className="w-full h-10 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-xs font-metric text-[#dfe2ef] placeholder-[#656f7d] focus:outline-none focus:border-[#4edea3]"
+                className="w-full min-h-[42px] px-gutter-md rounded-md bg-surface-container-low border border-outline-variant font-mono text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
               />
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-gutter-sm">
                 <button
                   type="button"
                   disabled={saving}
                   onClick={handleSave}
-                  className="flex-1 h-9 rounded-lg bg-[#4edea3] hover:bg-[#10b981] text-[#002919] font-headline text-xs font-bold uppercase tracking-wide disabled:opacity-50"
+                  className="flex-1 min-h-[40px] rounded-md bg-primary-container hover:opacity-90 text-on-primary-container font-label text-label-lg disabled:opacity-50"
                 >
-                  {saving ? 'Checking & Saving...' : 'Save Key'}
+                  {saving ? 'Checking & saving...' : 'Save key'}
                 </button>
                 <button
                   type="button"
@@ -165,7 +167,7 @@ export default function GeminiKeyVaultCard({
                     setApiKeyInput('');
                     setErrorMsg(null);
                   }}
-                  className="px-3 h-9 rounded-lg bg-[#262a34] text-xs font-metric text-[#bbcabf]"
+                  className="min-h-[40px] px-gutter-md rounded-md bg-surface-container-high border border-outline-variant font-label text-label-sm text-on-surface-variant"
                 >
                   Cancel
                 </button>
@@ -174,6 +176,6 @@ export default function GeminiKeyVaultCard({
           )}
         </div>
       )}
-    </section>
+    </div>
   );
 }

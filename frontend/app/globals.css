@@ -3,63 +3,69 @@
 
 @layer base {
   :root {
-    --surface: #0f131c;
-    --surface-container-lowest: #0a0e17;
-    --surface-container-low: #181b25;
-    --surface-container: #1c1f29;
-    --surface-container-high: #262a34;
-    --surface-container-highest: #31353f;
-    --primary: #4edea3;
-    --primary-container: #10b981;
-    --secondary: #ffb95f;
-    --secondary-container: #ee9800;
-    --tertiary: #ff7a73;
-    --outline: #86948a;
-    --on-surface: #dfe2ef;
-    --on-surface-variant: #bbcabf;
+    --surface: #0D1510;
+    --surface-container-lowest: #08100B;
+    --surface-container-low: #151D18;
+    --surface-container: #19211C;
+    --surface-container-high: #242C26;
+    --surface-container-highest: #2E3731;
+    --primary: #78FFBD;
+    --primary-container: #2EE59D;
+    --secondary: #98D3B1;
+    --secondary-container: #155136;
+    --tertiary: #FFE1BE;
+    --tertiary-container: #FFBE61;
+    --outline: #859589;
+    --outline-variant: #3C4A41;
+    --on-surface: #DCE5DC;
+    --on-surface-variant: #BACBBE;
   }
 
   html, body {
     width: 100%;
     margin: 0;
     padding: 0;
-    background-color: #0f131c;
-    color: #dfe2ef;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #0D1510;
+    color: #DCE5DC;
+    font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     overscroll-behavior: none;
     -webkit-font-smoothing: antialiased;
   }
 
+  [hidden] {
+    display: none !important;
+  }
+
   .pb-safe {
-    padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
   }
 
   .pt-safe {
-    padding-top: max(env(safe-area-inset-top, 0px), 12px);
+    padding-top: max(env(safe-area-inset-top, 0px), 10px);
   }
 
-  /* Clear fixed HUDHeader (~57px + pt-safe) and NavigationDock (~65px + pb-safe) */
+  /* Clear fixed HUDHeader (~56px + pt-safe) and NavigationDock (~64px + pb-safe) */
   .pt-hud {
-    padding-top: calc(max(env(safe-area-inset-top, 0px), 12px) + 70px);
+    padding-top: calc(max(env(safe-area-inset-top, 0px), 10px) + 68px);
   }
 
   .top-hud {
-    top: calc(max(env(safe-area-inset-top, 0px), 12px) + 64px);
+    top: calc(max(env(safe-area-inset-top, 0px), 10px) + 60px);
   }
 
   .bottom-above-dock {
-    bottom: calc(max(env(safe-area-inset-bottom, 0px), 16px) + 65px);
+    bottom: calc(max(env(safe-area-inset-bottom, 0px), 12px) + 66px);
   }
 
   .pb-hud {
-    padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 16px) + 96px);
+    padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 12px) + 92px);
   }
 
   .pb-hud-sticky {
-    padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 16px) + 168px);
+    padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 12px) + 164px);
   }
 
-  /* Hide scrollbar for technical sleek appearance */
+  /* Hide scrollbar for calm, edge-free mobile scroll */
   ::-webkit-scrollbar {
     display: none;
   }
@@ -69,32 +75,43 @@
   }
 }
 
-/* Kinetic HUD Glow and Custom Utilities */
+.material-symbols-outlined,
+.material-symbols-rounded,
+.material-symbols-sharp {
+  display: inline-block;
+  line-height: 1 !important;
+  vertical-align: middle;
+}
+
 .kinetic-glow-emerald {
-  box-shadow: 0 0 16px rgba(16, 185, 129, 0.25);
+  box-shadow: 0 0 16px rgba(46, 229, 157, 0.22);
 }
 
 .kinetic-glow-amber {
-  box-shadow: 0 0 16px rgba(245, 158, 11, 0.25);
+  box-shadow: 0 0 16px rgba(255, 190, 97, 0.22);
 }
 
 .kinetic-glow-crimson {
-  box-shadow: 0 0 16px rgba(239, 68, 68, 0.25);
+  box-shadow: 0 0 16px rgba(255, 180, 171, 0.22);
 }
 
 .border-subtle {
-  border: 1px solid #1F2937;
+  border: 1px solid #3C4A41;
 }
 
+.font-display,
 .font-headline {
-  font-family: 'Space Grotesk', sans-serif;
+  font-family: 'Wix Madefor Display', sans-serif;
 }
 
+.font-title,
+.font-body,
+.font-label {
+  font-family: 'Instrument Sans', sans-serif;
+}
+
+.font-mono,
 .font-metric {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'Source Code Pro', monospace;
   font-variant-numeric: tabular-nums;
-}
-
-.font-body {
-  font-family: 'Inter', sans-serif;
 }

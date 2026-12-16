@@ -44,6 +44,7 @@ export interface UserProfile {
   latest_scan_at?: string | null;
   has_gemini_key?: boolean;
   gemini_key_last4?: string | null;
+  onboarding_completed?: boolean;
   coach_memory?: CoachMemory | null;
   created_at?: string;
   updated_at?: string;

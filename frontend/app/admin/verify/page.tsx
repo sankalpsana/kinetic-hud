@@ -124,61 +124,67 @@ export default function AdminVerifyPage() {
 
   return (
     <>
-      <HUDHeader title="Reviewer Portal" />
+      <HUDHeader title="Reviewer Portal" backHref="/profile" />
 
-      <main className="flex flex-col relative w-full pt-hud pb-hud-sticky px-4 max-w-lg mx-auto">
+      <main className="flex-1 w-full pt-hud pb-hud-sticky px-page-margin max-w-md mx-auto">
         {authLoading || loading ? (
-          <div className="py-20 flex flex-col items-center gap-3">
-            <span className="animate-spin material-symbols-outlined text-[#4edea3] text-[32px]">
-              progress_activity
+          <div className="py-20 flex flex-col items-center gap-gutter-sm">
+            <span className="w-8 h-8 border-2 border-primary-container border-t-transparent rounded-full animate-spin" />
+            <span className="font-label text-label-sm text-on-surface-variant">
+              Loading verification queue...
             </span>
-            <span className="font-metric text-xs text-[#86948a] uppercase">Loading Verification Queue...</span>
           </div>
         ) : accessDenied ? (
-          <div className="mt-8 bg-[#181b25] border border-[#ef4444]/40 rounded-2xl p-6 text-center flex flex-col items-center gap-3">
-            <span className="material-symbols-outlined text-[#ffb4ab] text-[42px]">gpp_maybe</span>
-            <h1 className="font-headline text-xl font-bold text-[#dfe2ef]">403 • Reviewer Access Required</h1>
-            <p className="font-body text-xs text-[#bbcabf]">
-              This verification portal is restricted to users with <code className="text-[#4edea3]">role = &apos;reviewer&apos;</code>.
+          <div className="mt-8 bg-surface-container border border-error/40 rounded-lg p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
+            <span className="material-symbols-outlined text-error text-[40px]">gpp_maybe</span>
+            <h1 className="font-headline text-headline-md text-on-surface">
+              403 • Reviewer access required
+            </h1>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              This portal is restricted to reviewer accounts.
             </p>
             <Link
               href="/readiness"
-              className="mt-2 px-5 py-2.5 rounded-xl bg-[#4edea3] text-[#003824] font-headline text-xs font-bold uppercase"
+              className="mt-1 min-h-[44px] px-gutter-xl rounded-md bg-primary-container text-on-primary-container font-label text-label-lg inline-flex items-center"
             >
-              Return to Athlete Cockpit
+              Back to Train
             </Link>
           </div>
         ) : (
-          <div className="flex flex-col space-y-4">
-            <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-gutter-lg">
+            <div className="flex flex-col gap-gutter-xs">
               <div className="flex items-center justify-between">
-                <span className="font-metric text-[10px] text-[#4edea3] uppercase tracking-widest font-bold">
-                  Visual Audit Pipeline
+                <span className="font-label text-label-sm text-primary uppercase">
+                  Visual audit queue
                 </span>
-                <span className="font-metric text-xs text-[#bbcabf]">{queue.length} QUEUED</span>
+                <span className="font-mono text-label-sm text-on-surface-variant tabular-nums">
+                  {queue.length} queued
+                </span>
               </div>
-              <h1 className="font-headline text-2xl font-bold text-[#dfe2ef]">Exercise GIF Review</h1>
-              <p className="font-body text-xs text-[#86948a]">
-                Inspect AI-synthesized and athlete-flagged exercises. Pick the accurate ExerciseDB loop or merge duplicates.
+              <h1 className="font-display text-display-md-mobile text-on-surface">
+                Exercise Demo Review
+              </h1>
+              <p className="font-body text-body-sm text-on-surface-variant">
+                Inspect AI-added and flagged exercises, choose the right animation, or merge duplicates.
               </p>
             </div>
 
             {/* Filter Pills */}
-            <div className="flex gap-2 overflow-x-auto pb-1">
+            <div className="flex gap-gutter-xs overflow-x-auto pb-1">
               {[
                 { key: 'auto_unverified,flagged', label: 'Pending + Flagged' },
                 { key: 'auto_unverified', label: 'AI Unverified' },
-                { key: 'flagged', label: 'Athlete Flagged' },
+                { key: 'flagged', label: 'Flagged' },
                 { key: 'verified', label: 'Verified' },
               ].map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
                   onClick={() => setStatusFilter(tab.key)}
-                  className={`px-3 py-1.5 rounded-full font-metric text-[11px] uppercase font-bold whitespace-nowrap transition-all ${
+                  className={`min-h-[34px] px-gutter-md rounded-full font-label text-label-sm whitespace-nowrap border transition-colors ${
                     statusFilter === tab.key
-                      ? 'bg-[#4edea3] text-[#003824]'
-                      : 'bg-[#181b25] text-[#86948a] border border-[#2b3548]'
+                      ? 'bg-secondary-container text-on-secondary-container border-primary'
+                      : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:text-on-surface'
                   }`}
                 >
                   {tab.label}
@@ -187,16 +193,16 @@ export default function AdminVerifyPage() {
             </div>
 
             {toast && (
-              <div className="p-3 rounded-xl bg-[#003824] border border-[#4edea3] text-xs font-metric text-[#4edea3]">
+              <div className="p-gutter-md rounded-md bg-secondary-container border border-primary/50 text-body-sm text-primary">
                 {toast}
               </div>
             )}
 
             {queue.length === 0 ? (
-              <div className="p-8 bg-[#181b25] border border-[#2b3548] rounded-2xl text-center flex flex-col items-center gap-2">
-                <span className="material-symbols-outlined text-[#4edea3] text-[40px]">task_alt</span>
-                <h2 className="font-headline text-base font-bold text-[#dfe2ef]">Review Queue Clear</h2>
-                <p className="font-body text-xs text-[#86948a]">
+              <div className="p-gutter-xl bg-surface-container border border-outline-variant rounded-lg text-center flex flex-col items-center gap-gutter-sm">
+                <span className="material-symbols-outlined text-primary text-[36px]">task_alt</span>
+                <h2 className="font-title text-title-md text-on-surface">Review queue clear</h2>
+                <p className="font-body text-body-sm text-on-surface-variant">
                   No exercises matching filter &ldquo;{statusFilter}&rdquo;.
                 </p>
               </div>
@@ -218,49 +224,49 @@ export default function AdminVerifyPage() {
                 return (
                   <div
                     key={ex.id}
-                    className="bg-[#1c1f29] border border-[#2b3548] rounded-2xl p-4 flex flex-col gap-3 shadow-lg"
+                    className="bg-surface-container border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md"
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-gutter-sm">
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-gutter-xs">
                           <span
-                            className={`px-2 py-0.5 rounded font-metric text-[10px] font-bold uppercase ${
+                            className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm ${
                               ex.verification_status === 'flagged'
-                                ? 'bg-[#ef4444]/20 text-[#ffb4ab]'
+                                ? 'bg-error-container/40 text-error'
                                 : ex.verification_status === 'verified'
-                                ? 'bg-[#4edea3]/20 text-[#4edea3]'
-                                : 'bg-[#ffb95f]/20 text-[#ffb95f]'
+                                ? 'bg-secondary-container text-primary'
+                                : 'bg-tertiary-container/20 text-tertiary'
                             }`}
                           >
                             {ex.verification_status}
                           </span>
-                          <span className="font-metric text-[10px] text-[#86948a] uppercase">
+                          <span className="font-body text-body-sm text-on-surface-variant">
                             {ex.primary_muscle} • {ex.equipment_tag}
                           </span>
                         </div>
-                        <h3 className="font-headline text-lg font-bold text-[#dfe2ef] mt-1">
+                        <h3 className="font-headline text-headline-md text-on-surface mt-1">
                           {ex.canonical_name}
                         </h3>
                       </div>
                     </div>
 
                     {/* Active Preview */}
-                    <div className="w-full h-44 rounded-xl bg-white border border-[#2b3548] overflow-hidden flex items-center justify-center">
+                    <div className="w-full h-44 rounded-md bg-surface-container-lowest border border-outline-variant overflow-hidden flex items-center justify-center">
                       {activeGif ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img src={activeGif} alt={ex.canonical_name} className="w-full h-full object-contain" />
                       ) : (
-                        <span className="font-metric text-xs text-slate-500">No GIF URL selected</span>
+                        <span className="font-body text-body-sm text-on-surface-variant">No GIF URL selected</span>
                       )}
                     </div>
 
                     {/* Candidate GIF Grid */}
                     {uniqueCandidates.length > 0 && (
-                      <div className="flex flex-col gap-1.5">
-                        <span className="font-metric text-[10px] text-[#86948a] uppercase font-bold">
-                          Candidate GIFs (Tap to Preview &amp; Select)
+                      <div className="flex flex-col gap-gutter-xs">
+                        <span className="font-label text-label-sm text-on-surface-variant uppercase">
+                          Candidate demos
                         </span>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-gutter-sm">
                           {uniqueCandidates.slice(0, 8).map((cand) => {
                             const isSelected = activeGif === cand.gif_url;
                             return (
@@ -268,13 +274,13 @@ export default function AdminVerifyPage() {
                                 key={`${ex.id}-${cand.gif_url}`}
                                 type="button"
                                 onClick={() => setSelectedGifs((p) => ({ ...p, [ex.id]: cand.gif_url }))}
-                                className={`p-2 rounded-xl border text-left transition-all flex flex-col gap-1.5 ${
+                                className={`p-gutter-sm rounded-md border text-left transition-colors flex flex-col gap-gutter-xs ${
                                   isSelected
-                                    ? 'bg-[#003824]/50 border-[#4edea3]'
-                                    : 'bg-[#141824] border-[#2b3548] hover:border-[#4edea3]/50'
+                                    ? 'bg-secondary-container/50 border-primary'
+                                    : 'bg-surface-container-low border-outline-variant hover:border-primary/50'
                                 }`}
                               >
-                                <div className="w-full h-24 rounded-lg bg-white overflow-hidden">
+                                <div className="w-full h-24 rounded-sm bg-surface-container-lowest overflow-hidden">
                                   {/* eslint-disable-next-line @next/next/no-img-element */}
                                   <img
                                     src={cand.gif_url}
@@ -282,12 +288,12 @@ export default function AdminVerifyPage() {
                                     className="w-full h-full object-contain"
                                   />
                                 </div>
-                                <span className="font-body text-[11px] font-semibold text-[#dfe2ef] line-clamp-1">
+                                <span className="font-body text-body-sm text-on-surface line-clamp-1">
                                   {cand.name}
                                 </span>
                                 {cand.vision_score !== undefined && (
-                                  <span className="font-metric text-[9px] text-[#4edea3]">
-                                    Vision Score: {(cand.vision_score * 100).toFixed(0)}%
+                                  <span className="font-mono text-[11px] text-primary">
+                                    Match {(cand.vision_score * 100).toFixed(0)}%
                                   </span>
                                 )}
                               </button>
@@ -298,66 +304,66 @@ export default function AdminVerifyPage() {
                     )}
 
                     {/* Search Grounded Catalog or Custom URL */}
-                    <div className="flex gap-2">
+                    <div className="flex gap-gutter-sm">
                       <input
                         type="text"
                         value={catalogSearch[ex.id] ?? ''}
                         onChange={(e) => setCatalogSearch((p) => ({ ...p, [ex.id]: e.target.value }))}
-                        placeholder="Search ExerciseDB catalog (e.g. pendulum squat)..."
-                        className="flex-1 h-9 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-xs text-[#dfe2ef]"
+                        placeholder="Search ExerciseDB catalog..."
+                        className="flex-1 min-h-[40px] px-gutter-md rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface focus:outline-none focus:border-primary"
                       />
                       <button
                         type="button"
                         onClick={() => handleCatalogSearch(ex)}
-                        className="h-9 px-3 rounded-lg bg-[#262a34] text-[#4edea3] font-metric text-xs font-bold uppercase"
+                        className="min-h-[40px] px-gutter-md rounded-md bg-surface-container-high border border-outline-variant text-primary font-label text-label-sm"
                       >
                         Search
                       </button>
                     </div>
 
-                    <div className="flex flex-col gap-1">
-                      <label className="font-metric text-[10px] text-[#86948a] uppercase">
+                    <div className="flex flex-col gap-gutter-xs">
+                      <label className="font-label text-label-sm text-on-surface-variant">
                         Selected GIF URL
                       </label>
                       <input
                         type="text"
                         value={activeGif}
                         onChange={(e) => setSelectedGifs((p) => ({ ...p, [ex.id]: e.target.value }))}
-                        className="h-9 px-3 rounded-lg bg-[#0f131c] border border-[#2b3548] text-[11px] font-metric text-[#dfe2ef]"
+                        className="min-h-[40px] px-gutter-md rounded-md bg-surface-container-low border border-outline-variant text-body-sm font-mono text-on-surface"
                       />
                     </div>
 
-                    <div className="flex flex-col gap-1">
-                      <label className="font-metric text-[10px] text-[#86948a] uppercase">
-                        Biomechanical Cue
+                    <div className="flex flex-col gap-gutter-xs">
+                      <label className="font-label text-label-sm text-on-surface-variant">
+                        Form cue
                       </label>
                       <textarea
                         rows={2}
                         value={editedCues[ex.id] ?? ''}
                         onChange={(e) => setEditedCues((p) => ({ ...p, [ex.id]: e.target.value }))}
-                        className="p-2 rounded-lg bg-[#0f131c] border border-[#2b3548] text-xs text-[#dfe2ef] resize-none"
+                        className="p-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface resize-none"
                       />
                     </div>
 
                     {/* Approve vs Merge/Delete */}
-                    <div className="flex flex-col gap-2 pt-2 border-t border-[#2b3548]">
+                    <div className="flex flex-col gap-gutter-sm pt-gutter-sm border-t border-outline-variant">
                       <button
                         type="button"
                         disabled={busyId === ex.id || !activeGif}
                         onClick={() => handleApprove(ex)}
-                        className="w-full h-10 rounded-xl bg-[#4edea3] hover:bg-[#10b981] text-[#003824] font-headline text-xs font-bold uppercase flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        className="w-full min-h-[44px] rounded-md bg-primary-container hover:opacity-90 text-on-primary-container font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs disabled:opacity-50"
                       >
-                        <span className="material-symbols-outlined text-[16px]">verified</span>
-                        <span>{busyId === ex.id ? 'Updating...' : 'Approve & Mark Verified'}</span>
+                        <span className="material-symbols-outlined text-title-md">verified</span>
+                        <span>{busyId === ex.id ? 'Updating...' : 'Approve & verify'}</span>
                       </button>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-gutter-sm">
                         <select
                           value={mergeTargets[ex.id] || ''}
                           onChange={(e) => setMergeTargets((p) => ({ ...p, [ex.id]: e.target.value }))}
-                          className="flex-1 h-9 px-2 rounded-lg bg-[#0f131c] border border-[#2b3548] text-[11px] text-[#dfe2ef]"
+                          className="flex-1 min-h-[40px] px-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
                         >
-                          <option value="">Delete without merge (or pick canonical to merge alias)</option>
+                          <option value="">Delete without merge (or pick target)</option>
                           {allExercises
                             .filter((opt) => opt.id !== ex.id)
                             .map((opt) => (
@@ -370,7 +376,7 @@ export default function AdminVerifyPage() {
                           type="button"
                           disabled={busyId === ex.id}
                           onClick={() => handleDeleteOrMerge(ex)}
-                          className="h-9 px-3 rounded-lg bg-[#3d1f24] hover:bg-[#ef4444] text-[#ffb4ab] hover:text-white font-metric text-[11px] font-bold uppercase shrink-0"
+                          className="min-h-[40px] px-gutter-md rounded-md bg-error-container hover:opacity-90 text-on-error-container font-label text-label-sm shrink-0"
                         >
                           {mergeTargets[ex.id] ? 'Merge' : 'Delete'}
                         </button>

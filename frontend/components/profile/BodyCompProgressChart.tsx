@@ -13,10 +13,10 @@ interface SeriesConfig {
 }
 
 const SERIES_OPTIONS: SeriesConfig[] = [
-  { key: 'weight_kg', label: 'Weight', unit: 'kg', color: '#93c5fd' },
-  { key: 'smm_kg', label: 'SMM', unit: 'kg', color: '#4edea3' },
-  { key: 'fat_mass_kg', label: 'Fat Mass', unit: 'kg', color: '#ffb95f' },
-  { key: 'body_fat_pct', label: 'Body Fat %', unit: '%', color: '#ff7a73' },
+  { key: 'weight_kg', label: 'Weight', unit: 'kg', color: '#98D3B1' },
+  { key: 'smm_kg', label: 'Muscle Mass', unit: 'kg', color: '#78FFBD' },
+  { key: 'fat_mass_kg', label: 'Fat Mass', unit: 'kg', color: '#FFBE61' },
+  { key: 'body_fat_pct', label: 'Body Fat %', unit: '%', color: '#FFB4AB' },
 ];
 
 interface BodyCompProgressChartProps {
@@ -141,15 +141,15 @@ export default function BodyCompProgressChart({
               key={cfg.key}
               type="button"
               onClick={() => toggleMetric(cfg.key)}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-metric font-semibold flex items-center gap-1.5 border transition-all ${
+              className={`px-gutter-md py-1 rounded-full text-label-sm font-label flex items-center gap-1.5 border transition-all ${
                 on
-                  ? 'bg-[#262a34] text-[#dfe2ef] border-[#3c4a42]'
-                  : 'bg-[#0f131c] text-[#656f7d] border-[#1F2937]'
+                  ? 'bg-surface-container-high text-on-surface border-outline'
+                  : 'bg-surface-container-low text-outline border-outline-variant'
               }`}
             >
               <span
                 className="w-2 h-2 rounded-full"
-                style={{ backgroundColor: on ? cfg.color : '#475569' }}
+                style={{ backgroundColor: on ? cfg.color : '#859589' }}
               />
               <span>{cfg.label}</span>
             </button>
@@ -158,18 +158,18 @@ export default function BodyCompProgressChart({
       </div>
 
       {orderedAsc.length === 0 ? (
-        <div className="py-8 px-4 rounded-xl bg-[#0f131c] border border-dashed border-[#2b3548] text-center space-y-1">
-          <span className="material-symbols-outlined text-[#4edea3]/60 text-[28px]">query_stats</span>
-          <p className="font-body text-xs text-[#bbcabf]">
-            No body-composition check-ins logged yet.
+        <div className="py-6 px-4 rounded-md bg-surface-container-low border border-dashed border-outline-variant text-center space-y-1">
+          <span className="material-symbols-outlined text-primary/60 text-[28px]">query_stats</span>
+          <p className="font-body text-body-sm text-on-surface">
+            No body check-ins logged yet.
           </p>
-          <p className="font-metric text-[11px] text-[#86948a]">
-            Log your weight, SMM, and fat mass below — or scan an ACCUNIQ / DEXA slip to start tracking trends.
+          <p className="font-body text-body-sm text-on-surface-variant">
+            Tap Log check-in to record metrics or upload a body scan printout.
           </p>
         </div>
       ) : (
         <>
-          <div className="bg-[#0a0e17] rounded-xl border border-[#262a34] p-2">
+          <div className="bg-surface-container-lowest rounded-md border border-outline-variant p-2">
             <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-44 overflow-visible">
               {/* Grid lines */}
               {[0, 0.5, 1].map((t) => {
@@ -182,15 +182,15 @@ export default function BodyCompProgressChart({
                       y1={y}
                       x2={width - padX}
                       y2={y}
-                      stroke="#1f2937"
+                      stroke="#3C4A41"
                       strokeDasharray="3 3"
                     />
                     <text
                       x={4}
                       y={y + 3}
-                      fill="#656f7d"
+                      fill="#859589"
                       fontSize="9"
-                      fontFamily="JetBrains Mono, monospace"
+                      fontFamily="Source Code Pro, monospace"
                     >
                       {labelVal}
                     </text>
@@ -274,27 +274,27 @@ export default function BodyCompProgressChart({
 
           {/* Selected point telemetry bar */}
           {activeScan && (
-            <div className="px-3 py-2 rounded-lg bg-[#0f131c] border border-[#262a34] flex flex-wrap items-center justify-between gap-2">
+            <div className="px-gutter-md py-gutter-sm rounded-md bg-surface-container-low border border-outline-variant flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="font-metric text-[11px] font-bold text-[#4edea3]">
+                <span className="font-mono text-body-sm font-bold text-primary">
                   {formatShortDate(activeScan.measured_at)}
                 </span>
-                <span className="px-1.5 py-0.5 rounded bg-[#262a34] font-metric text-[9px] text-[#bbcabf] uppercase">
+                <span className="px-2 py-0.5 rounded-full bg-surface-container-high font-label text-label-sm text-on-surface-variant">
                   {activeScan.source}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-3 font-metric text-[11px]">
+              <div className="flex flex-wrap gap-3 font-mono text-body-sm tabular-nums">
                 {activeScan.weight_kg != null && (
-                  <span className="text-[#93c5fd]">Wt {activeScan.weight_kg}kg</span>
+                  <span className="text-secondary">Wt {activeScan.weight_kg}kg</span>
                 )}
                 {activeScan.smm_kg != null && (
-                  <span className="text-[#4edea3]">SMM {activeScan.smm_kg}kg</span>
+                  <span className="text-primary">Muscle {activeScan.smm_kg}kg</span>
                 )}
                 {activeScan.fat_mass_kg != null && (
-                  <span className="text-[#ffb95f]">Fat {activeScan.fat_mass_kg}kg</span>
+                  <span className="text-tertiary">Fat {activeScan.fat_mass_kg}kg</span>
                 )}
                 {activeScan.body_fat_pct != null && (
-                  <span className="text-[#ff7a73]">BF {activeScan.body_fat_pct}%</span>
+                  <span className="text-error">BF {activeScan.body_fat_pct}%</span>
                 )}
               </div>
             </div>
@@ -305,21 +305,21 @@ export default function BodyCompProgressChart({
             {visibleHistory.map((scan) => (
               <div
                 key={scan.id}
-                className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#1c1f29] border border-[#262a34] text-xs"
+                className="flex items-center justify-between px-gutter-md py-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm"
               >
                 <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="font-metric font-semibold text-[#dfe2ef]">
+                    <span className="font-mono font-semibold text-on-surface">
                       {formatShortDate(scan.measured_at)}
                     </span>
-                    <span className="font-metric text-[10px] text-[#4edea3] uppercase">
+                    <span className="font-label text-label-sm text-primary">
                       {scan.source}
                     </span>
                   </div>
-                  <span className="font-metric text-[11px] text-[#bbcabf] truncate">
+                  <span className="font-mono text-body-sm text-on-surface-variant truncate">
                     {[
                       scan.weight_kg != null ? `${scan.weight_kg}kg` : null,
-                      scan.smm_kg != null ? `SMM ${scan.smm_kg}kg` : null,
+                      scan.smm_kg != null ? `Muscle ${scan.smm_kg}kg` : null,
                       scan.fat_mass_kg != null ? `Fat ${scan.fat_mass_kg}kg` : null,
                       scan.body_fat_pct != null ? `${scan.body_fat_pct}% BF` : null,
                     ]
@@ -333,10 +333,10 @@ export default function BodyCompProgressChart({
                     type="button"
                     disabled={deletingId === scan.id}
                     onClick={() => handleDelete(scan.id)}
-                    className="p-1.5 rounded-lg text-[#86948a] hover:text-[#ffb4ab] hover:bg-[#3d1f24] transition-colors disabled:opacity-50"
+                    className="p-1.5 rounded-md text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors disabled:opacity-50"
                     title="Delete check-in"
                   >
-                    <span className="material-symbols-outlined text-[16px]">delete</span>
+                    <span className="material-symbols-outlined text-title-md">delete_outline</span>
                   </button>
                 )}
               </div>
@@ -346,9 +346,9 @@ export default function BodyCompProgressChart({
               <button
                 type="button"
                 onClick={() => setShowAllHistory((v) => !v)}
-                className="w-full py-1.5 text-[11px] font-metric text-[#4edea3] hover:underline"
+                className="w-full py-1.5 font-label text-label-sm text-primary hover:underline"
               >
-                {showAllHistory ? 'Show Fewer' : `Show All ${recentDesc.length} Check-Ins`}
+                {showAllHistory ? 'Show fewer' : `Show all ${recentDesc.length} check-ins`}
               </button>
             )}
           </div>

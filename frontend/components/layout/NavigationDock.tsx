@@ -50,7 +50,7 @@ export default function NavigationDock() {
     };
   }, [userId, pathname]);
 
-  if (pathname === '/login') {
+  if (pathname === '/login' || pathname === '/onboarding') {
     return null;
   }
 
@@ -60,14 +60,17 @@ export default function NavigationDock() {
   }
 
   const navItems = [
-    { label: 'Train', path: '/readiness', icon: 'ecg_heart' },
-    { label: 'Logbook', path: '/summary', icon: 'analytics' },
+    { label: 'Train', path: '/readiness', icon: 'favorite' },
+    { label: 'Logbook', path: '/summary', icon: 'bar_chart' },
     { label: 'Gear', path: '/equipment', icon: 'tune' },
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 pb-safe bg-[#0f131c]/92 backdrop-blur-xl border-t border-[#1F2937] shadow-[0_-2px_16px_rgba(0,0,0,0.6)]">
-      <div className="flex items-center justify-around h-16 max-w-lg mx-auto px-2">
+    <nav
+      aria-label="Primary navigation"
+      className="fixed bottom-0 left-0 right-0 z-50 pb-safe bg-surface-container-lowest/95 backdrop-blur-xl border-t border-outline-variant"
+    >
+      <div className="grid grid-cols-3 gap-gutter-sm max-w-md mx-auto px-page-margin py-gutter-sm">
         {navItems.map((item) => {
           const isActive =
             pathname === item.path || (item.path === '/readiness' && pathname === '/');
@@ -75,21 +78,21 @@ export default function NavigationDock() {
             <Link
               key={item.path}
               href={item.path}
-              className={`flex flex-col items-center justify-center min-w-[76px] min-h-[48px] px-3 py-1 transition-all rounded-lg ${
+              aria-current={isActive ? 'page' : undefined}
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md transition-colors duration-state-change ${
                 isActive
-                  ? 'text-[#4edea3] font-semibold scale-105'
-                  : 'text-[#86948a] hover:text-[#dfe2ef]'
+                  ? 'text-primary'
+                  : 'text-on-surface-variant hover:text-on-surface'
               }`}
             >
               <span
-                className="material-symbols-outlined text-[22px] transition-transform"
+                className="material-symbols-outlined text-title-md"
                 style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+                aria-hidden="true"
               >
                 {item.icon}
               </span>
-              <span className="font-metric text-[10px] tracking-widest uppercase mt-0.5">
-                {item.label}
-              </span>
+              <span className="font-label text-label-sm">{item.label}</span>
             </Link>
           );
         })}
