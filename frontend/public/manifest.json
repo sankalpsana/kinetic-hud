@@ -4,8 +4,8 @@
   "description": "Industrial telemetry & real-time auto-regulation cockpit for strength athletes",
   "start_url": "/readiness",
   "display": "standalone",
-  "background_color": "#0f131c",
-  "theme_color": "#0f131c",
+  "background_color": "#0D1510",
+  "theme_color": "#0D1510",
   "orientation": "portrait",
   "icons": [
     {

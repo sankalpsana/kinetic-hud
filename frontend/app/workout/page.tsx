@@ -724,40 +724,46 @@ function WorkoutContent() {
 
   return (
     <>
-      <HUDHeader title={hasSession ? (stage === 'staging' ? 'Routine Staging' : 'Workout Cockpit') : 'Workout'} />
+      {!(hasSession && stage === 'active') && (
+        <HUDHeader
+          title={hasSession ? "Today's Plan" : 'Workout'}
+          backHref={hasSession ? '/readiness' : undefined}
+        />
+      )}
 
       <main
-        className={`flex flex-col relative w-full pt-hud px-4 max-w-lg mx-auto ${
-          hasSession && stage === 'active' ? 'pb-hud' : 'pb-hud-sticky'
+        className={`flex flex-col relative w-full px-page-margin max-w-md mx-auto ${
+          hasSession && stage === 'active' ? 'pt-safe pb-gutter-xl' : 'pt-hud pb-hud-sticky'
         }`}
       >
         {authLoading || isLoading ? (
-          <div className="flex flex-col items-center justify-center py-20 gap-3">
-            <div className="w-8 h-8 border-2 border-[#4edea3] border-t-transparent rounded-full animate-spin" />
-            <span className="font-metric text-xs text-[#86948a] tracking-wider uppercase text-center">
+          <div className="flex flex-col items-center justify-center py-20 gap-gutter-sm">
+            <div className="w-8 h-8 border-2 border-primary-container border-t-transparent rounded-full animate-spin" />
+            <span className="font-label text-label-sm text-on-surface-variant text-center">
               {modeParam === 'translate'
-                ? 'Building Workout Cards...'
+                ? 'Building workout cards...'
                 : isExplicitLaunch
-                ? 'Building Your Workout...'
-                : 'Restoring Active Session...'}
+                ? 'Building your workout...'
+                : 'Restoring active session...'}
             </span>
           </div>
         ) : !hasSession || exercises.length === 0 ? (
-          <div className="mt-8 bg-[#181b25] border border-[#2b3548] rounded-2xl p-6 text-center flex flex-col items-center gap-3 shadow-lg">
-            <div className="w-12 h-12 rounded-full bg-[#4edea3]/10 border border-[#4edea3]/30 flex items-center justify-center text-[#4edea3]">
-              <span className="material-symbols-outlined text-[28px]">fitness_center</span>
+          <div className="mt-8 bg-surface-container border border-outline-variant rounded-lg p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
+            <div className="w-12 h-12 rounded-full bg-secondary-container text-primary flex items-center justify-center">
+              <span className="material-symbols-outlined text-[26px]">fitness_center</span>
             </div>
-            <h1 className="font-headline text-xl font-bold text-[#dfe2ef]">No Active Workout</h1>
-            <p className="font-body text-xs text-[#bbcabf] max-w-xs leading-relaxed">
+            <h1 className="font-headline text-headline-md text-on-surface">No active workout</h1>
+            <p className="font-body text-body-sm text-on-surface-variant max-w-xs leading-relaxed">
               {loadError ||
-                'Complete a quick daily readiness check-in or paste a custom routine on the Train tab to build today’s workout.'}
+                'Complete a quick daily check-in or paste your own plan on the Train tab to build today’s workout.'}
             </p>
             <button
               type="button"
               onClick={() => router.push('/readiness')}
-              className="mt-2 px-5 py-3 rounded-xl bg-[#4edea3] hover:bg-[#10b981] text-[#003824] font-headline text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-md active:scale-95 transition-all"
+              className="mt-1 min-h-[48px] px-gutter-xl rounded-md bg-primary-container hover:opacity-90 text-on-primary-container font-label text-label-lg inline-flex items-center gap-gutter-sm active:scale-95 transition-all"
             >
-              <span>Go to Train Check-in →</span>
+              <span>Go to Train check-in</span>
+              <span className="material-symbols-outlined text-title-md">arrow_forward</span>
             </button>
           </div>
         ) : stage === 'staging' ? (
@@ -794,9 +800,9 @@ function WorkoutContent() {
             }}
           />
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-gutter-md">
             {saveError && (
-              <div className="p-3 rounded-xl bg-[#ef4444]/15 border border-[#ef4444]/40 text-xs text-[#ffb4ab]">
+              <div className="p-gutter-md rounded-md bg-error-container/40 border border-error/40 text-body-sm text-error">
                 {saveError}
               </div>
             )}

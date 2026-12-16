@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import HUDHeader from '@/components/layout/HUDHeader';
 import EquipmentCategorySection from '@/components/equipment/EquipmentCategorySection';
 import EquipmentDetailModal from '@/components/equipment/EquipmentDetailModal';
@@ -17,24 +17,23 @@ export default function EquipmentPage() {
   const [equipmentList, setEquipmentList] = useState<UserEquipment[]>([]);
   const [loadingInventory, setLoadingInventory] = useState<boolean>(true);
 
-  // Unified Search & Add Bar + Photo Machine Modal State
+  // Top Universal Database Search
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showCatalogModal, setShowCatalogModal] = useState<boolean>(false);
+  const [catalogFocusSearch, setCatalogFocusSearch] = useState<boolean>(false);
+
+  // Custom Equipment Drawer/Modal (Photo Match + Manual)
+  const [showCustomModal, setShowCustomModal] = useState<boolean>(false);
+  const [customTab, setCustomTab] = useState<'photo' | 'manual'>('photo');
+  const [photoQuery, setPhotoQuery] = useState<string>('');
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [disambiguateCandidates, setDisambiguateCandidates] = useState<MachineCandidate[]>([]);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-
-  // Compact Inline + Manual Drawer inside Unified Bar
-  const [showManualForm, setShowManualForm] = useState<boolean>(false);
   const [manualName, setManualName] = useState<string>('');
   const [manualCategory, setManualCategory] = useState<EquipmentCategory>('machines');
 
-  // Detail & Universal Catalog Modals
   const [selectedDetailItem, setSelectedDetailItem] = useState<UserEquipment | null>(null);
-  const [showCatalogModal, setShowCatalogModal] = useState<boolean>(false);
-  const [catalogFocusSearch, setCatalogFocusSearch] = useState<boolean>(false);
-
-  // Feedback State
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -88,7 +87,6 @@ export default function EquipmentPage() {
     setTimeout(() => setSuccessToast(null), 3000);
   };
 
-  // Single clean API write with optimistic rollback and surfaced errors
   const persistSingleItem = async (
     item: UserEquipment,
     previousList: UserEquipment[],
@@ -147,7 +145,7 @@ export default function EquipmentPage() {
 
     const successMsg =
       existing.in_user_gym === false && nextAvailable
-        ? `Added ${changed.display_name} to My Gym`
+        ? `Added ${changed.display_name} to my gym`
         : undefined;
     await persistSingleItem(changed, previousList, successMsg);
   };
@@ -167,7 +165,7 @@ export default function EquipmentPage() {
 
     try {
       await api.removeEquipmentItem(tag);
-      triggerToast(`Removed ${existing.display_name} from My Gym`);
+      triggerToast(`Removed ${existing.display_name} from my gym`);
     } catch (e) {
       setEquipmentList(previousList);
       localStorage.setItem(cacheKey, JSON.stringify(previousList));
@@ -210,7 +208,7 @@ export default function EquipmentPage() {
     const userGymRows = updated.filter((item) => item.in_user_gym !== false);
     try {
       await api.saveEquipmentBatch(userGymRows);
-      triggerToast(`Preset applied: ${preset.toUpperCase()}`);
+      triggerToast(`Applied ${preset === 'home' ? 'Home / Garage' : preset === 'hotel' ? 'Hotel / Travel' : 'Commercial'} preset`);
     } catch (e) {
       setActivePreset(previousPreset);
       setEquipmentList(previousList);
@@ -225,14 +223,13 @@ export default function EquipmentPage() {
   };
 
   const handleSearchDisambiguate = async (overrideQuery?: string) => {
-    const query = (overrideQuery ?? searchQuery).trim();
+    const query = (overrideQuery ?? photoQuery).trim();
     if (!query) return;
 
-    if (overrideQuery) {
-      setSearchQuery(query);
-    }
+    setPhotoQuery(query);
     setIsSearching(true);
     setSearchError(null);
+    setShowCustomModal(false);
     setIsModalOpen(true);
 
     try {
@@ -275,12 +272,13 @@ export default function EquipmentPage() {
     localStorage.setItem(cacheKey, JSON.stringify(updated));
 
     setIsModalOpen(false);
+    setPhotoQuery('');
     setSearchQuery('');
 
     await persistSingleItem(
       newItem,
       previousList,
-      `Added ${cand.display_name} to My Gym`
+      `Added ${cand.display_name} to my gym`
     );
   };
 
@@ -315,24 +313,27 @@ export default function EquipmentPage() {
     localStorage.setItem(cacheKey, JSON.stringify(updated));
     setManualName('');
     setSearchQuery('');
-    setShowManualForm(false);
+    setShowCustomModal(false);
 
     await persistSingleItem(
       newItem,
       previousList,
-      `Added ${newItem.display_name} to My Gym`
+      `Added ${newItem.display_name} to my gym`
     );
   };
 
   const normalizedFilter = searchQuery.trim().toLowerCase();
-  const matchesFilter = (item: UserEquipment) => {
-    if (!normalizedFilter) return true;
-    return (
-      item.display_name.toLowerCase().includes(normalizedFilter) ||
-      item.equipment_tag.toLowerCase().includes(normalizedFilter) ||
-      item.category.toLowerCase().includes(normalizedFilter)
-    );
-  };
+  const matchesFilter = useCallback(
+    (item: UserEquipment) => {
+      if (!normalizedFilter) return true;
+      return (
+        item.display_name.toLowerCase().includes(normalizedFilter) ||
+        item.equipment_tag.toLowerCase().includes(normalizedFilter) ||
+        item.category.toLowerCase().includes(normalizedFilter)
+      );
+    },
+    [normalizedFilter]
+  );
 
   const myGymItems = useMemo(() => equipmentList.filter((i) => i.in_user_gym !== false), [equipmentList]);
   const universalCatalogItems = useMemo(
@@ -340,237 +341,162 @@ export default function EquipmentPage() {
     [equipmentList]
   );
 
-  const filteredMyGym = useMemo(() => myGymItems.filter(matchesFilter), [myGymItems, normalizedFilter]);
+  const filteredMyGym = useMemo(() => myGymItems.filter(matchesFilter), [myGymItems, matchesFilter]);
   const filteredCommunity = useMemo(
     () => universalCatalogItems.filter(matchesFilter),
-    [universalCatalogItems, normalizedFilter]
+    [universalCatalogItems, matchesFilter]
   );
   const communityPreviewItems = normalizedFilter
     ? filteredCommunity
     : filteredCommunity.slice(0, 3);
 
   const freeWeights = filteredMyGym.filter((i) => i.category === 'free_weights');
-  const cablesAndMachines = filteredMyGym.filter((i) => i.category === 'cables' || i.category === 'machines');
+  const cablesAndMachines = filteredMyGym.filter(
+    (i) => i.category === 'cables' || i.category === 'machines'
+  );
   const accessories = filteredMyGym.filter((i) => i.category === 'accessories');
 
   const availableCount = myGymItems.filter((i) => i.is_available).length;
   const disabledCount = myGymItems.length - availableCount;
 
-  const openCatalog = (focusSearch: boolean) => {
-    setCatalogFocusSearch(focusSearch);
-    setShowCatalogModal(true);
+  const openCustomAddModal = (prefill = '') => {
+    const clean = prefill.trim();
+    if (clean) {
+      setPhotoQuery(clean);
+      setManualName(clean);
+    }
+    setCustomTab('photo');
+    setShowCustomModal(true);
   };
 
-  const handleToggleManualPanel = () => {
-    setShowManualForm((prev) => {
-      const next = !prev;
-      if (next && !manualName.trim() && searchQuery.trim()) {
-        setManualName(searchQuery.trim());
-      }
-      return next;
-    });
+  const handleUniversalFind = () => {
+    setCatalogFocusSearch(false);
+    setShowCatalogModal(true);
   };
 
   return (
     <>
-      <HUDHeader title="Equipment" />
+      <HUDHeader title="Gear" />
 
-      <main className="flex flex-col relative w-full pt-hud pb-hud-sticky px-4 max-w-lg mx-auto">
+      <main className="flex-1 w-full max-w-md mx-auto pt-hud pb-hud-sticky px-page-margin flex flex-col gap-gutter-lg">
         {authLoading || loadingInventory ? (
-          <div className="py-20 flex flex-col items-center gap-3">
-            <span className="animate-spin material-symbols-outlined text-[#4edea3] text-[32px]">
-              progress_activity
+          <div className="py-20 flex flex-col items-center gap-gutter-sm">
+            <span className="w-8 h-8 border-2 border-primary-container border-t-transparent rounded-full animate-spin" />
+            <span className="font-label text-label-sm text-on-surface-variant">
+              Loading gym equipment...
             </span>
-            <span className="font-metric text-xs text-[#86948a] uppercase">Loading Gym Equipment...</span>
           </div>
         ) : (
-          <div className="flex flex-col w-full space-y-4">
-            <div className="flex flex-col gap-1 pt-1">
-              <div className="flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[#4edea3] text-[20px]">tune</span>
-                <span className="font-metric text-[10px] text-[#4edea3] tracking-wider uppercase font-semibold">
-                  Gear Setup
-                </span>
-              </div>
-              <h1 className="font-headline text-[26px] font-bold text-[#dfe2ef] tracking-tight">
-                Gym Equipment
+          <>
+            {/* Page Intro */}
+            <section className="flex flex-col gap-gutter-xs">
+              <h1 className="font-display text-display-md-mobile text-on-surface">
+                Your Gym Equipment
               </h1>
-              <p className="font-body text-[13px] text-[#bbcabf] leading-snug">
-                Workouts only pick exercises using equipment you enable below.
+              <p className="font-body text-body-sm text-on-surface-variant">
+                Workouts only pick exercises using gear you have turned on.
               </p>
-            </div>
+            </section>
 
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            {/* Gym Presets */}
+            <div className="grid grid-cols-3 gap-gutter-xs" role="group" aria-label="Gym preset">
               {[
-                { id: 'commercial', label: 'Commercial Gym', icon: 'domain' },
-                { id: 'home', label: 'Home / Garage', icon: 'garage' },
-                { id: 'hotel', label: 'Hotel / Travel', icon: 'luggage' },
+                { id: 'commercial', label: 'Commercial' },
+                { id: 'home', label: 'Home / Garage' },
+                { id: 'hotel', label: 'Hotel / Travel' },
               ].map((p) => {
-                const isActive = activePreset === p.id;
+                const active = activePreset === p.id;
                 return (
                   <button
                     key={p.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => applyPreset(p.id as 'commercial' | 'home' | 'hotel')}
-                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full font-metric text-xs uppercase transition-all shadow-md shrink-0 active:scale-95 ${
-                      isActive
-                        ? 'bg-[#4edea3] text-[#003824] font-bold'
-                        : 'bg-[#181b25] text-[#86948a] hover:text-[#dfe2ef] border border-[#1F2937]'
+                    className={`min-h-[40px] px-gutter-sm py-gutter-xs rounded-full border font-label text-label-sm transition-colors duration-state-change ${
+                      active
+                        ? 'bg-secondary-container text-on-secondary-container border-primary'
+                        : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:text-on-surface'
                     }`}
                   >
-                    <span className="material-symbols-outlined text-[16px]">{p.icon}</span>
-                    <span>{p.label}</span>
+                    {p.label}
                   </button>
                 );
               })}
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-[#1c1f29] rounded-xl p-3 flex flex-col justify-between border border-[#1F2937] shadow-sm">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-metric text-[10px] text-[#bbcabf] uppercase font-semibold">
-                    In My Gym
-                  </span>
-                  <span className="material-symbols-outlined text-[#4edea3] text-[18px]">check_circle</span>
-                </div>
-                <div className="flex items-baseline gap-1">
-                  <span className="font-metric text-[26px] text-[#4edea3] font-bold">{availableCount}</span>
-                  <span className="font-body text-[12px] text-[#bbcabf]">ready</span>
-                </div>
-                <span className="font-body text-[11px] text-[#86948a] mt-0.5">Used in workouts</span>
+            {/* Summary Counters */}
+            <div className="grid grid-cols-2 gap-gutter-md">
+              <div className="rounded-lg bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-sm text-primary uppercase">In my gym</span>
+                <span className="font-mono text-mono-lg tabular-nums text-on-surface">
+                  {availableCount} ready
+                </span>
+                <span className="font-body text-body-sm text-on-surface-variant">
+                  Used in workouts
+                </span>
               </div>
 
-              <div className="bg-[#1c1f29] rounded-xl p-3 flex flex-col justify-between border border-[#1F2937] shadow-sm">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-metric text-[10px] text-[#ffb95f] uppercase font-semibold">
-                    Not in My Gym
-                  </span>
-                  <span className="material-symbols-outlined text-[#ffb95f] text-[18px]">alt_route</span>
-                </div>
-                <div className="flex items-baseline gap-1">
-                  <span className="font-metric text-[26px] text-[#ffb95f] font-bold">{disabledCount}</span>
-                  <span className="font-body text-[12px] text-[#bbcabf]">turned off</span>
-                </div>
-                <span className="font-body text-[11px] text-[#ffb95f] font-medium mt-0.5">Auto-swapped</span>
+              <div className="rounded-lg bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-sm text-tertiary uppercase">Turned off</span>
+                <span className="font-mono text-mono-lg tabular-nums text-on-surface">
+                  {disabledCount} off
+                </span>
+                <span className="font-body text-body-sm text-on-surface-variant">Auto-swapped</span>
               </div>
             </div>
 
-            {/* Unified Search & Add Equipment Bar */}
-            <section className="flex flex-col gap-2.5 p-3.5 bg-gradient-to-b from-[#181f2b] to-[#121620] rounded-2xl border border-[#2b3548] shadow-lg">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-headline text-[14px] text-[#dfe2ef] font-bold">
-                  Search &amp; Add Equipment
+            {/* Universal Search Bar + Find Button */}
+            <div className="flex items-center gap-gutter-sm">
+              <div className="relative flex-1 min-w-0">
+                <span
+                  className="material-symbols-outlined text-title-md text-on-surface-variant absolute left-gutter-md top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                >
+                  search
                 </span>
-                <button
-                  type="button"
-                  onClick={handleToggleManualPanel}
-                  className={`h-7 px-2.5 rounded-lg font-metric text-[10px] font-bold uppercase flex items-center gap-1 border transition-colors whitespace-nowrap ${
-                    showManualForm
-                      ? 'bg-[#4edea3]/15 text-[#4edea3] border-[#4edea3]/35'
-                      : 'bg-[#1c2230] text-[#bbcabf] hover:text-[#dfe2ef] border-[#2b3548]'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[14px]">
-                    {showManualForm ? 'close' : 'add'}
-                  </span>
-                  <span>{showManualForm ? 'Hide Manual' : '+ Manual'}</span>
-                </button>
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleUniversalFind()}
+                  placeholder="Search entire equipment database..."
+                  className="w-full min-h-[44px] pl-10 pr-gutter-md py-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-on-surface placeholder:text-on-surface-variant font-body text-body-sm focus:border-primary focus:outline-none"
+                />
               </div>
-
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1 min-w-0">
-                  <input
-                    type="text"
-                    placeholder='Filter gear or search machine (e.g. "chest press")...'
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleSearchDisambiguate()}
-                    className="w-full h-11 pl-9 pr-8 bg-[#0a0d14] rounded-xl border border-[#2c3343] text-sm text-[#dfe2ef] placeholder-[#656f7d] focus:outline-none focus:border-[#4edea3]"
-                  />
-                  <span className="material-symbols-outlined absolute left-2.5 top-3 text-[#656f7d] text-[18px]">
-                    search
-                  </span>
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label="Clear search"
-                      className="absolute right-2.5 top-3 text-[#86948a] hover:text-white"
-                    >
-                      <span className="material-symbols-outlined text-[17px]">close</span>
-                    </button>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleSearchDisambiguate()}
-                  disabled={isSearching || !searchQuery.trim()}
-                  className="h-11 px-3.5 rounded-xl bg-[#4edea3] hover:bg-[#10b981] disabled:opacity-50 text-[#003824] font-headline text-xs font-bold uppercase transition-all flex items-center gap-1 shrink-0 whitespace-nowrap"
-                >
-                  <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
-                  <span>{isSearching ? 'Finding' : 'Find'}</span>
-                </button>
-              </div>
-
-              {showManualForm && (
-                <div className="pt-2.5 border-t border-[#242b3d] flex flex-col gap-2">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input
-                      type="text"
-                      placeholder="Equipment name (e.g. Belt Squat)"
-                      value={manualName}
-                      onChange={(e) => setManualName(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && handleAddManual()}
-                      className="sm:col-span-2 h-10 px-3 bg-[#0a0d14] rounded-xl border border-[#353943] text-sm text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
-                    />
-                    <select
-                      value={manualCategory}
-                      onChange={(e) => setManualCategory(e.target.value as EquipmentCategory)}
-                      aria-label="Equipment category"
-                      className="h-10 px-3 bg-[#0a0d14] rounded-xl border border-[#353943] text-sm text-[#dfe2ef] focus:outline-none focus:border-[#4edea3]"
-                    >
-                      <option value="machines">Cables &amp; Machines</option>
-                      <option value="free_weights">Free Weights</option>
-                      <option value="accessories">Accessories</option>
-                    </select>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAddManual}
-                    disabled={!manualName.trim()}
-                    className="w-full h-10 rounded-xl bg-[#262f3e] hover:bg-[#344054] disabled:opacity-50 text-[#4edea3] border border-[#4edea3]/30 font-headline text-xs font-bold uppercase transition-all flex items-center justify-center gap-1.5"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">add_circle</span>
-                    <span>Add to My Gym</span>
-                  </button>
-                </div>
-              )}
-            </section>
+              <button
+                type="button"
+                onClick={handleUniversalFind}
+                className="min-h-[44px] px-gutter-lg rounded-md bg-surface-container-high border border-outline-variant text-on-surface font-label text-label-lg hover:bg-surface-container-highest shrink-0"
+              >
+                Find
+              </button>
+            </div>
 
             {errorBanner && (
-              <div className="p-3 bg-[#ef4444]/15 border border-[#ef4444]/40 text-[#ffb4ab] rounded-xl text-xs font-body flex items-start justify-between gap-2 shadow-lg">
-                <div className="flex items-start gap-2">
-                  <span className="material-symbols-outlined text-[18px] shrink-0">error</span>
+              <div className="p-gutter-md bg-error-container/40 border border-error/40 text-error rounded-md text-body-sm flex items-start justify-between gap-gutter-sm">
+                <div className="flex items-start gap-gutter-sm">
+                  <span className="material-symbols-outlined text-title-md shrink-0">error</span>
                   <span>{errorBanner}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setErrorBanner(null)}
-                  aria-label="Dismiss equipment error"
-                  className="text-[#ffb4ab] hover:text-white shrink-0"
+                  aria-label="Dismiss error"
+                  className="text-error hover:text-on-surface shrink-0"
                 >
-                  <span className="material-symbols-outlined text-[16px]">close</span>
+                  <span className="material-symbols-outlined text-title-md">close</span>
                 </button>
               </div>
             )}
 
             {successToast && (
-              <div className="p-3 bg-[#003824] border border-[#4edea3] text-[#4edea3] rounded-xl text-xs font-metric font-semibold flex items-center gap-2 shadow-lg">
-                <span className="material-symbols-outlined text-[18px]">check_circle</span>
+              <div className="p-gutter-md bg-secondary-container border border-primary/50 text-primary rounded-md text-body-sm flex items-center gap-gutter-sm">
+                <span className="material-symbols-outlined text-title-md shrink-0">check_circle</span>
                 <span>{successToast}</span>
               </div>
             )}
 
+            {/* Category Groups */}
             {freeWeights.length > 0 && (
               <EquipmentCategorySection
                 title="Free Weights"
@@ -601,97 +527,203 @@ export default function EquipmentPage() {
               />
             )}
 
+            {/* Empty Search -> "No results found" */}
             {normalizedFilter && filteredMyGym.length === 0 && filteredCommunity.length === 0 && (
-              <div className="p-5 rounded-xl bg-[#181b25] border border-[#2b3548] text-center flex flex-col items-center gap-3">
-                <span className="material-symbols-outlined text-[#86948a] text-[30px]">search_off</span>
-                <p className="font-body text-xs text-[#bbcabf]">
-                  No saved or catalog gear matched &ldquo;<strong className="text-[#dfe2ef]">{searchQuery.trim()}</strong>&rdquo;.
+              <div className="p-gutter-xl rounded-lg bg-surface-container border border-outline-variant text-center flex flex-col items-center gap-gutter-sm">
+                <span className="material-symbols-outlined text-on-surface-variant text-[32px]">
+                  search_off
+                </span>
+                <h3 className="font-title text-title-md text-on-surface">No results found</h3>
+                <p className="font-body text-body-sm text-on-surface-variant">
+                  Nothing in the database matched &ldquo;{searchQuery.trim()}&rdquo;. Add it below using photo search or manual entry.
                 </p>
-                <div className="flex gap-2 w-full">
-                  <button
-                    type="button"
-                    onClick={() => handleSearchDisambiguate(searchQuery.trim())}
-                    className="flex-1 h-9 px-3 rounded-lg bg-[#4edea3] text-[#003824] font-headline text-xs font-bold uppercase flex items-center justify-center gap-1"
-                  >
-                    <span className="material-symbols-outlined text-[15px]">auto_awesome</span>
-                    <span>Find with Photos</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManualName(searchQuery.trim());
-                      setShowManualForm(true);
-                    }}
-                    className="h-9 px-3 rounded-lg bg-[#262f3e] text-[#dfe2ef] font-headline text-xs font-bold uppercase"
-                  >
-                    + Add Manually
-                  </button>
-                </div>
               </div>
             )}
 
             {!normalizedFilter && myGymItems.length === 0 && (
-              <div className="p-5 rounded-xl bg-[#181b25] border border-[#2b3548] text-center flex flex-col items-center gap-2">
-                <span className="material-symbols-outlined text-[#86948a] text-[30px]">fitness_center</span>
-                <p className="font-body text-xs text-[#bbcabf]">
-                  No equipment is currently in your gym list. Add gear above or browse More Gym Equipment below.
+              <div className="p-gutter-xl rounded-lg bg-surface-container border border-outline-variant text-center flex flex-col items-center gap-gutter-sm">
+                <span className="material-symbols-outlined text-on-surface-variant text-[32px]">
+                  fitness_center
+                </span>
+                <p className="font-body text-body-sm text-on-surface-variant">
+                  No equipment is currently in your gym list. Browse More Gym Equipment or add custom equipment below.
                 </p>
               </div>
             )}
 
-            {/* Compact Community Catalog Preview (up to 3 items) + single Show All button */}
-            {communityPreviewItems.length > 0 ? (
+            {/* Community Catalog Preview + Show All */}
+            {communityPreviewItems.length > 0 && (
               <EquipmentCategorySection
                 title="More Gym Equipment"
                 icon="public"
-                subtitle="Added by others • Tap to inspect or + Add"
+                subtitle="Tap to view or + Add to your gym"
                 actionStyle="add"
                 headerActions={
                   <button
                     type="button"
-                    onClick={() => openCatalog(false)}
-                    className="h-7 px-2.5 rounded-lg bg-[#4edea3]/15 hover:bg-[#4edea3] text-[#4edea3] hover:text-[#003824] border border-[#4edea3]/30 font-metric text-[10px] font-bold uppercase whitespace-nowrap"
+                    onClick={() => {
+                      setCatalogFocusSearch(false);
+                      setShowCatalogModal(true);
+                    }}
+                    className="min-h-[34px] px-gutter-md rounded-md bg-secondary-container text-on-secondary-container border border-primary/40 font-label text-label-sm whitespace-nowrap"
                   >
-                    Show All ({universalCatalogItems.length})
+                    Show all ({universalCatalogItems.length})
                   </button>
                 }
                 items={communityPreviewItems}
                 onToggle={toggleItem}
                 onInspect={(item) => setSelectedDetailItem(item)}
               />
-            ) : !normalizedFilter ? (
-              <div className="flex items-center justify-between gap-2 p-3.5 rounded-xl bg-[#181b25] border border-[#1F2937]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="material-symbols-outlined text-[#4edea3] text-[18px] shrink-0">public</span>
-                  <span className="font-headline text-sm font-semibold text-[#dfe2ef] leading-snug">
-                    All Gym Equipment ({equipmentList.length})
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openCatalog(false)}
-                  className="h-8 px-3 rounded-lg bg-[#262a34] hover:bg-[#31353f] text-[#4edea3] font-metric text-[10px] font-bold uppercase whitespace-nowrap shrink-0"
-                >
-                  Show All
-                </button>
-              </div>
-            ) : null}
-          </div>
+            )}
+
+            {/* Add Custom Equipment Action (Opens Photo + Manual Drawer/Modal) */}
+            <button
+              type="button"
+              onClick={() => openCustomAddModal(searchQuery)}
+              className="w-full min-h-[48px] rounded-md bg-surface-container-low border border-outline-variant text-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs hover:bg-surface-container transition-colors duration-state-change"
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                add
+              </span>
+              <span>Add custom equipment</span>
+            </button>
+          </>
         )}
       </main>
 
+      {/* Custom Equipment Modal (Photo/Image Search + Manual Entry) */}
+      {showCustomModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="custom-equip-title"
+          className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-0 sm:p-page-margin pt-safe pb-safe bg-black/80 backdrop-blur-sm"
+          onClick={() => setShowCustomModal(false)}
+        >
+          <div
+            className="w-full max-w-md bg-surface-container border-t sm:border border-outline-variant rounded-t-xl sm:rounded-lg p-gutter-xl flex flex-col gap-gutter-lg shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-gutter-sm">
+              <h2 id="custom-equip-title" className="font-headline text-headline-md text-on-surface">
+                Add custom equipment
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowCustomModal(false)}
+                aria-label="Close custom equipment dialog"
+                className="w-9 h-9 rounded-full bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center"
+              >
+                <span className="material-symbols-outlined text-title-md">close</span>
+              </button>
+            </div>
+
+            {/* Method Switcher: Photo Search vs Manual */}
+            <div className="grid grid-cols-2 gap-gutter-xs p-gutter-xs rounded-md bg-surface-container-low border border-outline-variant">
+              <button
+                type="button"
+                onClick={() => setCustomTab('photo')}
+                className={`min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors ${
+                  customTab === 'photo'
+                    ? 'bg-secondary-container text-on-secondary-container'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-body-md">photo_library</span>
+                <span>Find with photos</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCustomTab('manual')}
+                className={`min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors ${
+                  customTab === 'manual'
+                    ? 'bg-secondary-container text-on-secondary-container'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-body-md">edit</span>
+                <span>Add manually</span>
+              </button>
+            </div>
+
+            {customTab === 'photo' ? (
+              <div className="flex flex-col gap-gutter-md">
+                <p className="font-body text-body-sm text-on-surface-variant">
+                  Describe the machine (e.g., &ldquo;chest press&rdquo;, &ldquo;pendulum squat&rdquo;) to pick the right visual match.
+                </p>
+                <input
+                  type="text"
+                  value={photoQuery}
+                  onChange={(e) => setPhotoQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleSearchDisambiguate()}
+                  placeholder="e.g., Converging chest press"
+                  className="w-full min-h-[48px] px-gutter-md rounded-md bg-surface-container-low border border-outline-variant text-on-surface placeholder:text-outline font-body text-body-md focus:border-primary focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleSearchDisambiguate()}
+                  disabled={isSearching || !photoQuery.trim()}
+                  className="w-full min-h-[48px] rounded-md bg-primary-container hover:opacity-90 disabled:opacity-50 text-on-primary-container font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs"
+                >
+                  <span className="material-symbols-outlined text-title-md">auto_awesome</span>
+                  <span>{isSearching ? 'Searching photos...' : 'Find matching machines'}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-gutter-md">
+                <div className="flex flex-col gap-gutter-xs">
+                  <label htmlFor="manual-gear-name" className="font-label text-label-sm text-on-surface-variant">
+                    Equipment name
+                  </label>
+                  <input
+                    id="manual-gear-name"
+                    type="text"
+                    value={manualName}
+                    onChange={(e) => setManualName(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleAddManual()}
+                    placeholder="e.g., Belt Squat Machine"
+                    className="w-full min-h-[48px] px-gutter-md rounded-md bg-surface-container-low border border-outline-variant text-on-surface placeholder:text-outline font-body text-body-md focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-gutter-xs">
+                  <label htmlFor="manual-gear-cat" className="font-label text-label-sm text-on-surface-variant">
+                    Category
+                  </label>
+                  <select
+                    id="manual-gear-cat"
+                    value={manualCategory}
+                    onChange={(e) => setManualCategory(e.target.value as EquipmentCategory)}
+                    className="w-full min-h-[48px] px-gutter-md rounded-md bg-surface-container-low border border-outline-variant text-on-surface font-body text-body-md focus:border-primary focus:outline-none"
+                  >
+                    <option value="machines">Cables &amp; Machines</option>
+                    <option value="free_weights">Free Weights</option>
+                    <option value="accessories">Accessories</option>
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddManual}
+                  disabled={!manualName.trim()}
+                  className="w-full min-h-[48px] rounded-md bg-primary-container hover:opacity-90 disabled:opacity-50 text-on-primary-container font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs"
+                >
+                  <span className="material-symbols-outlined text-title-md">add_circle</span>
+                  <span>Add to my gym</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <UniversalCatalogModal
+        key={`${showCatalogModal}-${searchQuery}`}
         isOpen={showCatalogModal}
         items={equipmentList}
+        initialQuery={searchQuery}
         initialFocusSearch={catalogFocusSearch}
         onToggleItem={toggleItem}
         onInspectItem={(item) => setSelectedDetailItem(item)}
-        onAddMissingWithAI={(q) => handleSearchDisambiguate(q)}
-        onAddMissingManually={(q) => {
-          setManualName(q);
-          setShowManualForm(true);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        onOpenCustomAdd={(q) => openCustomAddModal(q)}
         onClose={() => setShowCatalogModal(false)}
       />
 
@@ -705,7 +737,7 @@ export default function EquipmentPage() {
 
       <MachineDisambiguateModal
         isOpen={isModalOpen}
-        searchQuery={searchQuery}
+        searchQuery={photoQuery}
         isSearching={isSearching}
         searchError={searchError}
         candidates={disambiguateCandidates}

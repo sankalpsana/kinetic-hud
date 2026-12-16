@@ -38,6 +38,7 @@ class UserProfileResponse(BaseModel):
     # Hybrid BYOK status (never exposes actual key)
     has_gemini_key: bool = False
     gemini_key_last4: Optional[str] = None
+    onboarding_completed: bool = False
     coach_memory: Dict[str, Any] = Field(default_factory=dict)
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
@@ -71,6 +72,7 @@ class UserProfileUpdateRequest(BaseModel):
     impedance_ohm: Optional[int] = Field(default=None, ge=50, le=2000)
     scan_provider: Optional[str] = Field(default=None, max_length=50)
     latest_scan_at: Optional[str] = None
+    onboarding_completed: Optional[bool] = None
 
 
 class GeminiKeySaveRequest(BaseModel):

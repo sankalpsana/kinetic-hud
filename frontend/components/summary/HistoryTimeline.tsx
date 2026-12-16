@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import type { PastSession } from '@/types/workout';
 
 interface HistoryTimelineProps {
@@ -19,129 +20,160 @@ export default function HistoryTimeline({
   onDelete,
   formatDate,
 }: HistoryTimelineProps) {
+  const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>({});
+
+  const toggleNote = (id: string) => {
+    setExpandedNotes((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between px-1">
-        <div>
-          <h2 className="font-headline text-[17px] text-[#dfe2ef] font-bold tracking-tight">
-            Session Timeline
-          </h2>
-          <p className="font-body text-[12px] text-[#86948a]">
-            All your past workouts and logged sets
-          </p>
+    <div className="flex flex-col gap-gutter-lg">
+      <div className="flex items-center justify-between gap-gutter-sm">
+        <div className="flex flex-col">
+          <h1 className="font-headline text-headline-md text-on-surface">Past Workouts</h1>
+          <span className="font-body text-body-sm text-on-surface-variant">
+            Tap any session to view coach notes or edit sets
+          </span>
         </div>
         <button
           type="button"
           onClick={onRefresh}
-          className="p-2 rounded-lg bg-[#1c2230] text-[#86948a] hover:text-[#4edea3] transition-colors"
-          title="Refresh Timeline"
+          aria-label="Refresh workout history"
+          className="w-9 h-9 rounded-md bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-primary inline-flex items-center justify-center shrink-0"
         >
-          <span className="material-symbols-outlined text-[18px]">refresh</span>
+          <span className="material-symbols-outlined text-title-md">refresh</span>
         </button>
       </div>
 
       {isLoading ? (
-        <div className="py-16 flex flex-col items-center justify-center gap-3">
-          <span className="animate-spin material-symbols-outlined text-[#4edea3] text-[32px]">
-            progress_activity
+        <div className="py-16 flex flex-col items-center justify-center gap-gutter-sm">
+          <span className="w-8 h-8 border-2 border-primary-container border-t-transparent rounded-full animate-spin" />
+          <span className="font-body text-body-sm text-on-surface-variant">
+            Loading workout history...
           </span>
-          <span className="font-body text-xs text-[#86948a]">Loading workout history...</span>
         </div>
       ) : sessions.length === 0 ? (
-        <div className="p-8 text-center bg-[#181b25] border border-[#2b3548] rounded-2xl flex flex-col items-center gap-2">
-          <span className="material-symbols-outlined text-[#86948a] text-[40px]">fitness_center</span>
-          <h3 className="font-headline text-base text-[#dfe2ef] font-semibold">No Logged Sessions Found</h3>
-          <p className="font-body text-xs text-[#86948a] max-w-xs">
+        <div className="p-gutter-xl text-center bg-surface-container border border-outline-variant rounded-lg flex flex-col items-center gap-gutter-sm">
+          <span className="material-symbols-outlined text-on-surface-variant text-[36px]">
+            fitness_center
+          </span>
+          <h3 className="font-title text-title-md text-on-surface">No logged workouts yet</h3>
+          <p className="font-body text-body-sm text-on-surface-variant max-w-xs">
             Finish your first workout to track weights, sets, and progress over time.
           </p>
         </div>
       ) : (
-        sessions.map((session) => (
-          <div
-            key={session.id}
-            className="bg-[#1c1f29] rounded-2xl p-4 border border-[#353943]/40 shadow-md flex flex-col gap-3 transition-all hover:border-[#4edea3]/40"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex flex-col">
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded-md bg-[#4edea3]/15 text-[#4edea3] font-metric text-[10px] font-bold uppercase tracking-wider">
-                    {session.split_type || 'WORKOUT'}
-                  </span>
-                  <span className="font-metric text-[11px] text-[#86948a]">
+        sessions.map((session) => {
+          const isNoteOpen = Boolean(expandedNotes[session.id]);
+          return (
+            <article
+              key={session.id}
+              className="rounded-lg bg-surface-container border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md"
+            >
+              <header className="flex items-start justify-between gap-gutter-sm">
+                <div className="flex flex-col gap-gutter-xs min-w-0">
+                  <span className="font-label text-label-sm text-primary tabular-nums">
                     {formatDate(session.created_at)}
                   </span>
+                  <h2 className="font-headline text-headline-md text-on-surface break-words">
+                    {session.split_name}
+                  </h2>
                 </div>
-                <h3 className="font-headline text-[16px] font-bold text-[#dfe2ef] mt-1">
-                  {session.split_name}
-                </h3>
-              </div>
 
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => onEdit(session)}
-                  className="w-8 h-8 rounded-lg bg-[#242b3d] hover:bg-[#344054] text-[#bbcabf] hover:text-[#4edea3] flex items-center justify-center transition-colors"
-                  title="Edit Workout"
-                >
-                  <span className="material-symbols-outlined text-[17px]">edit</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDelete(session)}
-                  className="w-8 h-8 rounded-lg bg-[#242b3d] hover:bg-[#3d1f24] text-[#bbcabf] hover:text-[#ff6e6e] flex items-center justify-center transition-colors"
-                  title="Delete Session"
-                >
-                  <span className="material-symbols-outlined text-[17px]">delete</span>
-                </button>
-              </div>
-            </div>
-
-            {session.coach_rationale && (
-              <p className="font-body text-[11px] text-[#bbcabf] bg-[#141824] px-2.5 py-1.5 rounded-lg border border-[#232938]">
-                <span className="text-[#4edea3] font-semibold">Coach AI:</span> {session.coach_rationale}
-              </p>
-            )}
-
-            <div className="grid grid-cols-3 gap-2 bg-[#121620] rounded-xl p-2.5 border border-[#232938] text-center">
-              <div className="flex flex-col">
-                <span className="font-metric text-[9px] uppercase text-[#86948a] font-semibold">Duration</span>
-                <span className="font-metric text-[13px] font-bold text-[#dfe2ef]">
-                  {session.duration_minutes}m
-                </span>
-              </div>
-              <div className="flex flex-col">
-                <span className="font-metric text-[9px] uppercase text-[#86948a] font-semibold">Volume</span>
-                <span className="font-metric text-[13px] font-bold text-[#4edea3]">
-                  {Math.round(session.total_volume_kg)}kg
-                </span>
-              </div>
-              <div className="flex flex-col">
-                <span className="font-metric text-[9px] uppercase text-[#86948a] font-semibold">Sets Done</span>
-                <span className="font-metric text-[13px] font-bold text-[#dfe2ef]">{session.total_sets}</span>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-1.5 mt-0.5">
-              {session.exercises.map((ex) => (
-                <div
-                  key={ex.exercise_id}
-                  className="flex items-center justify-between text-xs py-1 px-2.5 rounded-lg bg-[#141824] border border-[#232938]"
-                >
-                  <div className="flex items-center gap-2 truncate">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3]" />
-                    <span className="font-body text-[#dfe2ef] font-medium truncate">{ex.canonical_name}</span>
-                    <span className="text-[10px] text-[#86948a] uppercase font-metric">
-                      ({ex.primary_muscle})
+                <div className="flex items-center gap-gutter-xs shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onEdit(session)}
+                    aria-label={`Edit ${session.split_name}`}
+                    className="w-9 h-9 rounded-md bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-primary inline-flex items-center justify-center"
+                  >
+                    <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                      edit
                     </span>
-                  </div>
-                  <span className="font-metric text-[11px] text-[#bbcabf] shrink-0 font-semibold">
-                    {ex.sets.length} sets • {ex.sets.length > 0 ? `${ex.sets[0].weight_kg}kg` : ''}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(session)}
+                    aria-label={`Delete ${session.split_name}`}
+                    className="w-9 h-9 rounded-md bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-error inline-flex items-center justify-center"
+                  >
+                    <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                      delete_outline
+                    </span>
+                  </button>
+                </div>
+              </header>
+
+              {/* 3-Stat Strip */}
+              <div className="grid grid-cols-3 gap-gutter-sm rounded-md bg-surface-container-low border border-outline-variant p-gutter-sm text-center">
+                <div className="flex flex-col">
+                  <span className="font-label text-label-sm text-on-surface-variant">Duration</span>
+                  <span className="font-mono text-mono-md tabular-nums text-on-surface">
+                    {session.duration_minutes}m
                   </span>
                 </div>
-              ))}
-            </div>
-          </div>
-        ))
+                <div className="flex flex-col">
+                  <span className="font-label text-label-sm text-on-surface-variant">Volume</span>
+                  <span className="font-mono text-mono-md tabular-nums text-primary">
+                    {Math.round(session.total_volume_kg)} kg
+                  </span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="font-label text-label-sm text-on-surface-variant">Sets</span>
+                  <span className="font-mono text-mono-md tabular-nums text-on-surface">
+                    {session.total_sets}
+                  </span>
+                </div>
+              </div>
+
+              {/* Exercise Rows */}
+              <div className="flex flex-col gap-gutter-xs">
+                {session.exercises.map((ex) => {
+                  const topWeight =
+                    ex.sets.length > 0
+                      ? Math.max(...ex.sets.map((s) => Number(s.weight_kg) || 0))
+                      : 0;
+                  return (
+                    <div
+                      key={ex.exercise_id}
+                      className="flex items-center justify-between gap-gutter-sm py-gutter-xs"
+                    >
+                      <span className="font-body text-body-sm text-on-surface break-words min-w-0">
+                        {ex.canonical_name}
+                      </span>
+                      <span className="font-mono text-label-sm tabular-nums text-on-surface-variant shrink-0">
+                        {ex.sets.length} {ex.sets.length === 1 ? 'set' : 'sets'}
+                        {topWeight > 0 ? ` • ${topWeight} kg` : ''}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Expandable Coach Summary */}
+              {session.coach_rationale && (
+                <div className="pt-gutter-xs border-t border-outline-variant">
+                  <button
+                    type="button"
+                    onClick={() => toggleNote(session.id)}
+                    aria-expanded={isNoteOpen}
+                    className="w-full flex items-center justify-between text-left"
+                  >
+                    <span className="font-label text-label-sm text-primary">Coach summary</span>
+                    <span className="material-symbols-outlined text-body-md text-on-surface-variant">
+                      {isNoteOpen ? 'expand_less' : 'expand_more'}
+                    </span>
+                  </button>
+                  {isNoteOpen && (
+                    <p className="mt-gutter-xs font-body text-body-sm text-on-surface-variant leading-relaxed">
+                      {session.coach_rationale}
+                    </p>
+                  )}
+                </div>
+              )}
+            </article>
+          );
+        })
       )}
     </div>
   );

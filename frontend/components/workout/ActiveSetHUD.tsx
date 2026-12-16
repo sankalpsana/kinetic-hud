@@ -46,24 +46,10 @@ interface ActiveSetHUDProps {
   onFinishSession: () => void;
 }
 
-function formatStabilityLabel(tier?: string): string {
-  const t = (tier || 'S').toUpperCase();
-  if (t === 'S' || t === 'A') return 'High Stability';
-  if (t === 'B') return 'Moderate Stability';
-  return 'Free-Motion';
-}
-
-function formatBiasLabel(profile?: string): string {
-  const p = (profile || 'lengthened').toLowerCase();
-  if (p === 'shortened') return 'Peak Squeeze';
-  if (p === 'even') return 'Even Tension';
-  return 'Deep Stretch';
-}
-
 const EFFORT_OPTIONS = [
-  { value: 7.5, label: 'Easy' },
-  { value: 8.5, label: 'Solid' },
-  { value: 9.5, label: 'All-Out' },
+  { value: 7.5, label: 'Easy', hint: 'Could do 4+ more reps' },
+  { value: 8.5, label: 'Solid', hint: '2–3 reps left in the tank' },
+  { value: 9.5, label: 'All-Out', hint: '0–1 reps left—max effort' },
 ];
 
 function getEffortLabel(rpeVal?: number): string {
@@ -111,6 +97,7 @@ export default function ActiveSetHUD({
   onFinishSession,
 }: ActiveSetHUDProps) {
   const [showQueueDrawer, setShowQueueDrawer] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(Boolean(sessionNotes));
   const [editingSetNum, setEditingSetNum] = useState<number | null>(null);
   const [editWeight, setEditWeight] = useState<string>('');
   const [editReps, setEditReps] = useState<string>('');
@@ -127,6 +114,9 @@ export default function ActiveSetHUD({
     exercises.reduce((sum, ex) => sum + (ex.sets || 3), 0)
   );
   const progressPct = Math.min(100, Math.round((allCompletedSets.length / totalPrescribedSets) * 100));
+  const allSetsComplete = allCompletedSets.length >= totalPrescribedSets;
+  const activeEffortMeta =
+    EFFORT_OPTIONS.find((opt) => Math.abs(rpe - opt.value) < 0.25) || EFFORT_OPTIONS[1];
 
   const startInlineEdit = (s: CompletedSet) => {
     setEditingSetNum(s.set_number);
@@ -147,150 +137,80 @@ export default function ActiveSetHUD({
   };
 
   return (
-    <div className="flex flex-col w-full gap-4">
-      {/* Active Session Progress & Stage/List Switcher */}
-      <div className="flex flex-col gap-2 bg-[#1c1f29] rounded-xl p-4 border border-[#1F2937] shadow-sm">
-        <span className="font-headline text-[17px] text-[#dfe2ef] font-semibold leading-snug">
-          {splitName}
-        </span>
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-body text-[12px] text-[#bbcabf] truncate min-w-0">
-            {currentExercise.primary_muscle} • {formatStabilityLabel(currentExercise.stability_tier)}
+    <div className="flex flex-col w-full gap-gutter-lg">
+      {/* Top Task Header + Progress */}
+      <div className="flex flex-col gap-gutter-md">
+        <div className="flex items-center justify-between gap-gutter-sm">
+          <button
+            type="button"
+            onClick={onBackToStaging}
+            className="inline-flex items-center gap-gutter-xs min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-surface-container text-on-surface-variant border border-outline-variant font-label text-label-sm hover:bg-surface-container-high transition-colors duration-state-change"
+          >
+            <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+              arrow_back
+            </span>
+            <span>Plan</span>
+          </button>
+
+          <span className="font-label text-label-sm text-on-surface-variant truncate">
+            {splitName}
           </span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onBackToStaging}
-              className="font-metric text-[11px] text-[#bbcabf] hover:text-[#dfe2ef] px-2.5 py-1 rounded-md bg-[#262a34] border border-[#353943] whitespace-nowrap"
-            >
-              Staging
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowQueueDrawer(true)}
-              aria-label="Open exercise list"
-              className="flex items-center gap-1 font-metric text-[11px] text-[#4edea3] font-bold px-2.5 py-1 rounded-full bg-[#4edea3]/10 border border-[#4edea3]/30 hover:bg-[#4edea3]/20 active:scale-95 transition-all whitespace-nowrap"
-            >
-              <span className="material-symbols-outlined text-[15px]">format_list_numbered</span>
-              <span>
-                {currentExIndex + 1}/{exercises.length} List
-              </span>
-            </button>
-          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowQueueDrawer(true)}
+            aria-label="Open exercise list"
+            className="inline-flex items-center gap-gutter-xs min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-surface-container-high text-on-surface border border-outline-variant font-label text-label-sm hover:bg-surface-container-highest transition-colors duration-state-change shrink-0"
+          >
+            <span className="material-symbols-outlined text-body-md text-primary" aria-hidden="true">
+              format_list_numbered
+            </span>
+            <span className="tabular-nums">
+              {currentExIndex + 1} / {exercises.length}
+            </span>
+          </button>
         </div>
-        <div className="w-full h-1.5 bg-[#31353f] rounded-full overflow-hidden mt-0.5">
+
+        <div className="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden">
           <div
-            className="h-full bg-[#4edea3] rounded-full transition-all duration-300"
-            style={{ width: `${Math.max(progressPct, 4)}%` }}
+            className="h-full rounded-full bg-primary-container transition-all duration-surface-enter ease-surface-enter"
+            style={{ width: `${Math.max(progressPct, 6)}%` }}
           />
         </div>
       </div>
 
-      {/* Rest Timer */}
-      <div className="sticky top-hud z-30 flex flex-col gap-2.5 bg-[#262a34]/95 backdrop-blur-md px-4 py-3 rounded-xl border border-[#353943]/40 shadow-lg">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`flex items-center justify-center w-9 h-9 rounded-full shrink-0 ${
-                isTimerRunning ? 'bg-[#4edea3]/20 text-[#4edea3] animate-pulse' : 'bg-[#353943] text-[#bbcabf]'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[20px]">
-                {isTimerRunning ? 'timer' : 'timer_off'}
+      {/* Active Exercise Title & Visual Card */}
+      <section className="flex flex-col gap-gutter-md">
+        <div className="flex items-start justify-between gap-gutter-md">
+          <div className="flex flex-col gap-gutter-xs min-w-0">
+            <div className="flex flex-wrap items-center gap-gutter-sm">
+              <span className="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label text-label-sm">
+                {currentExercise.primary_muscle}
+              </span>
+              <span className="font-body text-body-sm text-on-surface-variant tabular-nums">
+                Target: {currentExercise.target_reps} reps • {currentExercise.target_weight_kg} kg
               </span>
             </div>
-            <div className="flex flex-col min-w-0">
-              <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider whitespace-nowrap">
-                {isTimerRunning ? 'Rest Countdown' : 'Rest Timer'}
-              </span>
-              <span
-                className={`font-metric text-[22px] font-bold leading-tight whitespace-nowrap ${
-                  isTimerRunning ? 'text-[#4edea3]' : 'text-[#dfe2ef]'
-                }`}
-              >
-                {formatTimer(restSeconds)}
-              </span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onToggleAutoStartRest}
-            className={`font-metric text-[10px] px-2.5 py-1 rounded-full border uppercase font-bold whitespace-nowrap shrink-0 transition-colors ${
-              autoStartRest
-                ? 'bg-[#4edea3]/15 text-[#4edea3] border-[#4edea3]/35'
-                : 'bg-[#181b25] text-[#86948a] border-[#353943]'
-            }`}
-          >
-            Auto: {autoStartRest ? 'ON' : 'OFF'}
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2 pt-2 border-t border-[#353943]/50">
-          <button
-            type="button"
-            onClick={onToggleTimer}
-            className={`flex-1 h-9 px-3 rounded-lg font-metric text-xs font-bold transition-all active:scale-95 whitespace-nowrap ${
-              isTimerRunning
-                ? 'bg-[#ffb95f]/20 text-[#ffb95f] border border-[#ffb95f]/30'
-                : 'bg-[#4edea3] text-[#003824] shadow-sm'
-            }`}
-          >
-            {isTimerRunning ? 'Pause' : 'Start Rest'}
-          </button>
-          <button
-            type="button"
-            onClick={() => onAddRestTime(30)}
-            className="h-9 px-3.5 rounded-lg bg-[#353943] text-[#dfe2ef] font-metric text-xs font-semibold active:scale-95 transition-all hover:bg-[#31353f] whitespace-nowrap"
-          >
-            +30s
-          </button>
-          <button
-            type="button"
-            onClick={onResetTimer}
-            aria-label="Reset timer"
-            className="flex items-center justify-center w-9 h-9 rounded-lg bg-[#353943] text-[#bbcabf] hover:text-[#dfe2ef] active:scale-95 transition-all shrink-0"
-          >
-            <span className="material-symbols-outlined text-[18px]">restart_alt</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Active Exercise Card */}
-      <div className="flex flex-col bg-[#181b25] rounded-xl p-4 gap-4 border border-[#1F2937] shadow-md">
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between">
-            <h2 className="font-headline text-[19px] text-[#dfe2ef] font-semibold tracking-tight">
-              {String(currentExIndex + 1).padStart(2, '0')} · {currentExercise.name}
-            </h2>
-            <button
-              type="button"
-              onClick={onOpenSwap}
-              aria-label="Exercise info and swap"
-              className="flex items-center justify-center w-8 h-8 rounded-lg bg-[#262a34] text-[#bbcabf] hover:text-[#dfe2ef]"
-            >
-              <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-metric text-[10px] text-[#4edea3] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-[#4edea3]/10">
-              TARGET: {currentExercise.sets} sets × {currentExercise.target_reps} reps @{' '}
-              {currentExercise.target_weight_kg} kg
-            </span>
-            <span className="font-metric text-[10px] text-[#93c5fd] uppercase font-semibold px-2 py-0.5 rounded bg-[#93c5fd]/10">
-              {formatBiasLabel(currentExercise.resistance_profile)}
-            </span>
-            {currentExercise.tempo_recommendation && (
-              <span className="font-metric text-[10px] text-[#ffb95f] uppercase font-semibold px-2 py-0.5 rounded bg-[#ffb95f]/10 border border-[#ffb95f]/20">
-                ⏱ {currentExercise.tempo_recommendation}
-              </span>
+            <h1 className="font-display text-display-md-mobile text-on-surface text-balance">
+              {currentExercise.name}
+            </h1>
+            {currentExercise.reasoning && (
+              <p className="font-body text-body-sm text-on-surface-variant">
+                {currentExercise.reasoning}
+              </p>
             )}
           </div>
-          {currentExercise.reasoning && (
-            <p className="font-body text-[11px] text-[#4edea3]/90 bg-[#4edea3]/5 px-2.5 py-1.5 rounded-lg border border-[#4edea3]/15 mt-0.5">
-              {currentExercise.reasoning}
-            </p>
-          )}
+
+          <button
+            type="button"
+            onClick={onOpenSwap}
+            aria-label="Swap exercise"
+            className="w-10 h-10 rounded-md bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center shrink-0"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              swap_horiz
+            </span>
+          </button>
         </div>
 
         <ExerciseMediaVisual
@@ -305,408 +225,527 @@ export default function ActiveSetHUD({
           showCueOverlay={true}
           onExpand={onExpandExercise}
         />
+      </section>
 
-        {/* Set Log Matrix */}
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between px-1">
-            <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider font-semibold">
-              Set Matrix ({currentExerciseSets.length}/{currentExercise.sets})
-            </span>
+      {/* Active Set Logger Card */}
+      <article className="rounded-lg bg-surface-container border border-outline-variant p-gutter-lg flex flex-col gap-gutter-lg">
+        <header className="flex items-center justify-between gap-gutter-sm">
+          <div className="flex items-center gap-gutter-sm">
+            <span className="w-2.5 h-2.5 rounded-full bg-primary-container" />
+            <h2 className="font-title text-title-md text-on-surface tabular-nums">
+              {currentExerciseSets.length >= currentExercise.sets
+                ? `All ${currentExercise.sets} sets logged`
+                : `Set ${currentSetNumber} of ${currentExercise.sets}`}
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-gutter-sm">
+            <div className="flex items-center gap-gutter-xs" aria-label="Set progress">
+              {Array.from({ length: Math.max(1, currentExercise.sets || 3) }, (_, i) => {
+                const n = i + 1;
+                const isDone = n <= currentExerciseSets.length;
+                const isCurrent = !isDone && n === currentSetNumber;
+                return (
+                  <span
+                    key={n}
+                    className={`w-6 h-6 rounded-full inline-flex items-center justify-center font-label text-label-sm tabular-nums ${
+                      isDone
+                        ? 'bg-secondary-container text-on-secondary-container'
+                        : isCurrent
+                        ? 'bg-primary-container text-on-primary-container'
+                        : 'bg-surface-container-high text-on-surface-variant'
+                    }`}
+                  >
+                    {n}
+                  </span>
+                );
+              })}
+            </div>
             <button
               type="button"
               onClick={onAddSet}
-              className="font-metric text-[10px] text-[#4edea3] hover:text-[#dfe2ef] uppercase tracking-wider font-bold px-2 py-0.5 rounded bg-[#4edea3]/10 border border-[#4edea3]/25"
+              className="inline-flex items-center px-gutter-sm py-gutter-xs rounded-sm text-primary font-label text-label-sm hover:bg-surface-container-high"
             >
-              + Add Set
+              + Add
             </button>
           </div>
+        </header>
 
-          {currentExerciseSets.map((s, idx) => {
-            const isEditing = editingSetNum === s.set_number;
-            return (
-              <div
-                key={`${s.exercise_id}-${s.set_number}-${idx}`}
-                className="flex flex-col gap-2 p-3 rounded-lg bg-[#10b981]/10 border border-[#10b981]/30 transition-all"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <div className="w-7 h-7 rounded-full bg-[#4edea3] text-[#003824] flex items-center justify-center font-metric text-xs font-bold shrink-0">
-                      {s.set_number}
+        {/* Already-logged sets with inline edit & undo */}
+        {currentExerciseSets.length > 0 && (
+          <div className="flex flex-col gap-gutter-xs">
+            {currentExerciseSets.map((s, idx) => {
+              const isEditing = editingSetNum === s.set_number;
+              return (
+                <div
+                  key={`${s.exercise_id}-${s.set_number}-${idx}`}
+                  className="flex flex-col gap-gutter-sm p-gutter-sm rounded-md bg-secondary-container/35 border border-primary/25"
+                >
+                  <div className="flex items-center justify-between gap-gutter-sm">
+                    <div className="flex items-center gap-gutter-sm">
+                      <span className="w-6 h-6 rounded-full bg-secondary-container text-on-secondary-container inline-flex items-center justify-center font-label text-label-sm tabular-nums">
+                        {s.set_number}
+                      </span>
+                      <span className="font-mono text-mono-md tabular-nums text-on-surface">
+                        {s.weight_kg} kg × {s.reps}
+                      </span>
+                      <span className="font-label text-label-sm text-primary">
+                        • {getEffortLabel(s.rpe)}
+                      </span>
                     </div>
-                    <div className="flex flex-col">
-                      <span className="font-metric text-[14px] text-[#dfe2ef] font-semibold">
-                        {s.weight_kg} kg × {s.reps} reps
-                      </span>
-                      <span className="font-metric text-[10px] text-[#4edea3]">
-                        {getEffortLabel(s.rpe)} • Logged
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => (isEditing ? setEditingSetNum(null) : startInlineEdit(s))}
-                      aria-label={`Edit set ${s.set_number}`}
-                      className="w-7 h-7 rounded bg-[#262a34] text-[#bbcabf] hover:text-[#4edea3] flex items-center justify-center"
-                    >
-                      <span className="material-symbols-outlined text-[15px]">
-                        {isEditing ? 'close' : 'edit'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteLoggedSet(s.exercise_id, s.set_number)}
-                      aria-label={`Remove set ${s.set_number}`}
-                      className="w-7 h-7 rounded bg-[#262a34] text-[#bbcabf] hover:text-[#ffb4ab] flex items-center justify-center"
-                    >
-                      <span className="material-symbols-outlined text-[15px]">delete</span>
-                    </button>
-                  </div>
-                </div>
-
-                {isEditing && (
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#10b981]/20">
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      value={editWeight}
-                      onChange={(e) => setEditWeight(e.target.value)}
-                      className="w-20 h-8 px-2 rounded bg-[#0f131c] border border-[#353943] font-metric text-xs text-[#dfe2ef]"
-                      aria-label="Edit weight kg"
-                    />
-                    <span className="font-metric text-[10px] text-[#86948a]">kg ×</span>
-                    <input
-                      type="number"
-                      step="1"
-                      min="1"
-                      value={editReps}
-                      onChange={(e) => setEditReps(e.target.value)}
-                      className="w-16 h-8 px-2 rounded bg-[#0f131c] border border-[#353943] font-metric text-xs text-[#dfe2ef]"
-                      aria-label="Edit reps"
-                    />
-                    <select
-                      value={editRpe}
-                      onChange={(e) => setEditRpe(Number(e.target.value))}
-                      aria-label="Edit Effort"
-                      className="h-8 px-2 rounded bg-[#0f131c] border border-[#353943] font-metric text-[11px] text-[#dfe2ef]"
-                    >
-                      {EFFORT_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => saveInlineEdit(s.exercise_id, s.set_number)}
-                      className="ml-auto h-8 px-3 rounded bg-[#4edea3] text-[#003824] font-metric text-xs font-bold"
-                    >
-                      Save
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-
-          {currentSetNumber <= currentExercise.sets && currentExerciseSets.length < currentExercise.sets ? (
-            <div className="flex flex-col gap-3 p-3.5 rounded-lg bg-[#262a34] border border-[#4edea3]/40 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-[#4edea3] animate-pulse" />
-                  <span className="font-metric text-xs font-bold text-[#4edea3] uppercase tracking-wider">
-                    Current Set {currentSetNumber} of {currentExercise.sets}
-                  </span>
-                </div>
-                <span className="font-metric text-[11px] text-[#86948a]">
-                  Target: {currentExercise.target_reps} reps
-                </span>
-              </div>
-
-              {/* Weight & Reps 2-Column Stepper + Full-Width Effort Selector */}
-              <div className="flex flex-col gap-3">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="flex flex-col gap-1">
-                    <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
-                      WEIGHT (KG)
-                    </span>
-                    <div className="flex items-center justify-between bg-[#181b25] rounded-lg p-1.5 border border-[#353943]">
+                    <div className="flex items-center gap-gutter-xs">
                       <button
                         type="button"
-                        onClick={() => onSetWeight((prev) => Math.max(0, Number((prev - 2.5).toFixed(2))))}
-                        className="h-8 px-2 rounded bg-[#262a34] text-[#dfe2ef] font-metric font-bold text-xs active:scale-90 shrink-0"
+                        onClick={() => (isEditing ? setEditingSetNum(null) : startInlineEdit(s))}
+                        aria-label={`Edit set ${s.set_number}`}
+                        className="w-8 h-8 rounded-sm bg-surface-container-high text-on-surface-variant hover:text-on-surface inline-flex items-center justify-center"
                       >
-                        -2.5
+                        <span className="material-symbols-outlined text-body-md">
+                          {isEditing ? 'close' : 'edit'}
+                        </span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteLoggedSet(s.exercise_id, s.set_number)}
+                        aria-label={`Remove set ${s.set_number}`}
+                        className="w-8 h-8 rounded-sm bg-surface-container-high text-on-surface-variant hover:text-error inline-flex items-center justify-center"
+                      >
+                        <span className="material-symbols-outlined text-body-md">delete</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {isEditing && (
+                    <div className="flex flex-wrap items-center gap-gutter-xs pt-gutter-xs border-t border-outline-variant">
                       <input
                         type="number"
                         step="0.5"
                         min="0"
-                        value={weight}
-                        onChange={(e) => onSetWeight(() => Math.max(0, Number(e.target.value) || 0))}
-                        aria-label="Weight in kilograms"
-                        className="w-12 text-center bg-transparent font-metric text-lg font-bold text-[#dfe2ef] outline-none min-w-0"
+                        value={editWeight}
+                        onChange={(e) => setEditWeight(e.target.value)}
+                        aria-label="Edit weight kg"
+                        className="w-20 min-h-[36px] px-gutter-sm rounded-sm bg-surface-container-low border border-outline-variant font-mono text-body-sm text-on-surface"
                       />
-                      <button
-                        type="button"
-                        onClick={() => onSetWeight((prev) => Number((prev + 2.5).toFixed(2)))}
-                        className="h-8 px-2 rounded bg-[#262a34] text-[#dfe2ef] font-metric font-bold text-xs active:scale-90 shrink-0"
-                      >
-                        +2.5
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
-                      Reps
-                    </span>
-                    <div className="flex items-center justify-between bg-[#181b25] rounded-lg p-1.5 border border-[#353943]">
-                      <button
-                        type="button"
-                        onClick={() => onSetReps((prev) => Math.max(1, prev - 1))}
-                        className="w-8 h-8 rounded bg-[#262a34] text-[#dfe2ef] font-bold text-lg flex items-center justify-center active:scale-90 shrink-0"
-                      >
-                        -
-                      </button>
+                      <span className="font-body text-body-sm text-on-surface-variant">kg ×</span>
                       <input
                         type="number"
                         step="1"
                         min="1"
-                        value={reps}
-                        onChange={(e) => onSetReps(() => Math.max(1, Math.round(Number(e.target.value) || 1)))}
-                        aria-label="Reps completed"
-                        className="w-12 text-center bg-transparent font-metric text-lg font-bold text-[#dfe2ef] outline-none min-w-0"
+                        value={editReps}
+                        onChange={(e) => setEditReps(e.target.value)}
+                        aria-label="Edit reps"
+                        className="w-16 min-h-[36px] px-gutter-sm rounded-sm bg-surface-container-low border border-outline-variant font-mono text-body-sm text-on-surface"
                       />
+                      <select
+                        value={editRpe}
+                        onChange={(e) => setEditRpe(Number(e.target.value))}
+                        aria-label="Edit effort"
+                        className="min-h-[36px] px-gutter-sm rounded-sm bg-surface-container-low border border-outline-variant font-label text-label-sm text-on-surface"
+                      >
+                        {EFFORT_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
                       <button
                         type="button"
-                        onClick={() => onSetReps((prev) => prev + 1)}
-                        className="w-8 h-8 rounded bg-[#262a34] text-[#dfe2ef] font-bold text-lg flex items-center justify-center active:scale-90 shrink-0"
+                        onClick={() => saveInlineEdit(s.exercise_id, s.set_number)}
+                        className="ml-auto min-h-[36px] px-gutter-md rounded-sm bg-primary-container text-on-primary-container font-label text-label-sm"
                       >
-                        +
+                        Save
                       </button>
                     </div>
-                  </div>
+                  )}
                 </div>
+              );
+            })}
+          </div>
+        )}
 
-                {/* Full-Width Plain-English Effort Selector */}
-                <div className="flex flex-col gap-1">
-                  <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
-                    Effort
-                  </span>
-                  <div className="grid grid-cols-3 gap-1.5 bg-[#181b25] rounded-lg p-1 border border-[#353943]">
-                    {EFFORT_OPTIONS.map((opt) => {
-                      const active = Math.abs(rpe - opt.value) < 0.25;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => onSetRpe(opt.value)}
-                          className={`h-9 rounded-md font-metric text-xs font-bold transition-all ${
-                            active
-                              ? opt.value >= 9.5
-                                ? 'bg-[#ffb95f] text-[#281800]'
-                                : 'bg-[#4edea3] text-[#003824]'
-                              : 'text-[#bbcabf] hover:text-[#dfe2ef]'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+        {currentSetNumber <= currentExercise.sets &&
+        currentExerciseSets.length < currentExercise.sets ? (
+          <>
+            {/* Weight & Reps Steppers */}
+            <div className="grid grid-cols-2 gap-gutter-md">
+              <div className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+                <span className="font-label text-label-sm text-on-surface-variant uppercase">
+                  Weight (kg)
+                </span>
+                <div className="flex items-center justify-between gap-gutter-xs">
+                  <button
+                    type="button"
+                    aria-label="Decrease weight by 2.5 kg"
+                    onClick={() =>
+                      onSetWeight((prev) => Math.max(0, Number((prev - 2.5).toFixed(2))))
+                    }
+                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-sm hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change"
+                  >
+                    -2.5
+                  </button>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={weight}
+                    onChange={(e) =>
+                      onSetWeight(() => Math.max(0, Number(e.target.value) || 0))
+                    }
+                    aria-label="Weight in kilograms"
+                    className="w-14 text-center bg-transparent font-mono text-mono-lg tabular-nums text-on-surface outline-none min-w-0"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Increase weight by 2.5 kg"
+                    onClick={() => onSetWeight((prev) => Number((prev + 2.5).toFixed(2)))}
+                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-sm hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change"
+                  >
+                    +2.5
+                  </button>
                 </div>
               </div>
 
+              <div className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+                <span className="font-label text-label-sm text-on-surface-variant uppercase">
+                  Reps
+                </span>
+                <div className="flex items-center justify-between gap-gutter-xs">
+                  <button
+                    type="button"
+                    aria-label="Decrease reps"
+                    onClick={() => onSetReps((prev) => Math.max(1, prev - 1))}
+                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-lg hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change"
+                  >
+                    -
+                  </button>
+                  <input
+                    type="number"
+                    step="1"
+                    min="1"
+                    value={reps}
+                    onChange={(e) =>
+                      onSetReps(() => Math.max(1, Math.round(Number(e.target.value) || 1)))
+                    }
+                    aria-label="Reps completed"
+                    className="w-12 text-center bg-transparent font-mono text-mono-lg tabular-nums text-on-surface outline-none min-w-0"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Increase reps"
+                    onClick={() => onSetReps((prev) => prev + 1)}
+                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-lg hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Effort Selector */}
+            <div className="flex flex-col gap-gutter-sm">
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <span className="font-label text-label-sm text-on-surface-variant uppercase">
+                  How did it feel?
+                </span>
+                <span className="font-body text-body-sm text-on-surface-variant">
+                  {activeEffortMeta.hint}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-gutter-sm" role="group" aria-label="Set effort">
+                {EFFORT_OPTIONS.map((opt) => {
+                  const active = Math.abs(rpe - opt.value) < 0.25;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onSetRpe(opt.value)}
+                      className={`min-h-[44px] rounded-md border font-label text-label-lg transition-colors duration-state-change ${
+                        active
+                          ? 'bg-secondary-container text-on-secondary-container border-primary'
+                          : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:text-on-surface'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Single Primary Green CTA */}
+            <footer>
               <button
                 type="button"
                 onClick={onLogSet}
-                className="w-full h-11 rounded-lg bg-[#4edea3] text-[#003824] font-headline text-sm font-bold flex items-center justify-center gap-2 active:scale-95 transition-all shadow"
+                className="w-full inline-flex items-center justify-center gap-gutter-sm min-h-[52px] px-gutter-xl py-gutter-md rounded-md bg-primary-container text-on-primary-container font-label text-label-lg transition-all duration-state-change hover:opacity-90 active:scale-[0.98]"
               >
-                <span className="material-symbols-outlined text-[18px]">check</span>
-                <span>LOG SET {currentSetNumber}</span>
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                  check
+                </span>
+                <span>Log Set {currentSetNumber}</span>
               </button>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-3 p-3.5 rounded-lg bg-[#10b981]/10 border border-[#4edea3]/40">
-              <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-[#4edea3] text-[22px]">task_alt</span>
-                <div className="flex flex-col">
-                  <span className="font-metric text-xs font-bold text-[#4edea3] uppercase tracking-wider">
-                    All {currentExercise.sets} Prescribed Sets Complete
-                  </span>
-                  <span className="font-body text-xs text-[#bbcabf]">
-                    Use Queue, Next, or Save &amp; Finish Workout below.
-                  </span>
-                </div>
+            </footer>
+          </>
+        ) : (
+          <div className="flex items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-secondary-container/40 border border-primary/40">
+            <div className="flex items-center gap-gutter-sm">
+              <span className="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">
+                task_alt
+              </span>
+              <div className="flex flex-col">
+                <span className="font-label text-label-lg text-on-surface">
+                  All {currentExercise.sets} sets logged
+                </span>
+                <span className="font-body text-body-sm text-on-surface-variant">
+                  Tap Next, open the exercise list, or finish below.
+                </span>
               </div>
+            </div>
+            <button
+              type="button"
+              onClick={onAddSet}
+              className="shrink-0 min-h-[36px] px-gutter-md rounded-md bg-surface-container-high text-primary border border-outline-variant font-label text-label-sm"
+            >
+              +1 set
+            </button>
+          </div>
+        )}
+      </article>
+
+      {/* Compact Rest Timer */}
+      <section className="rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+        <div className="flex items-center gap-gutter-md">
+          <span
+            className={`material-symbols-outlined text-headline-md ${
+              isTimerRunning ? 'text-primary animate-pulse' : 'text-on-surface-variant'
+            }`}
+            aria-hidden="true"
+          >
+            timer
+          </span>
+          <div className="flex flex-col">
+            <div className="flex items-center gap-gutter-sm">
+              <span className="font-label text-label-sm text-on-surface-variant uppercase">
+                Rest timer
+              </span>
               <button
                 type="button"
-                onClick={onAddSet}
-                className="shrink-0 font-metric text-[10px] font-bold px-2.5 py-1.5 rounded bg-[#262a34] text-[#4edea3] border border-[#4edea3]/30"
+                onClick={onToggleAutoStartRest}
+                className="font-label text-label-sm text-primary hover:underline"
               >
-                +1 Set
+                Auto {autoStartRest ? 'on' : 'off'}
               </button>
             </div>
+            <span
+              className={`font-mono text-mono-lg tabular-nums ${
+                isTimerRunning ? 'text-primary' : 'text-on-surface'
+              }`}
+            >
+              {formatTimer(restSeconds)}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-gutter-sm">
+          <button
+            type="button"
+            onClick={onToggleTimer}
+            className={`inline-flex items-center justify-center min-h-[44px] px-gutter-lg py-gutter-sm rounded-md border font-label text-label-lg active:scale-95 transition-all duration-state-change ${
+              isTimerRunning
+                ? 'bg-secondary-container text-on-secondary-container border-primary'
+                : 'bg-surface-container-high text-on-surface border-outline-variant hover:bg-surface-container-highest'
+            }`}
+          >
+            {isTimerRunning ? 'Pause' : 'Start'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onAddRestTime(30)}
+            className="inline-flex items-center justify-center min-h-[44px] px-gutter-md py-gutter-sm rounded-md bg-surface-container-high text-on-surface border border-outline-variant font-label text-label-sm hover:bg-surface-container-highest"
+          >
+            +30s
+          </button>
+
+          <button
+            type="button"
+            onClick={onResetTimer}
+            aria-label="Reset rest timer"
+            className="inline-flex items-center justify-center w-[44px] h-[44px] rounded-md bg-surface-container-high text-on-surface border border-outline-variant hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              refresh
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Collapsible Session Note */}
+      <section className="flex flex-col gap-gutter-sm">
+        <button
+          type="button"
+          aria-expanded={noteOpen}
+          onClick={() => setNoteOpen((prev) => !prev)}
+          className="self-start inline-flex items-center gap-gutter-xs py-gutter-xs text-on-surface-variant font-label text-label-sm hover:text-on-surface"
+        >
+          <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+            edit_note
+          </span>
+          <span>Add session note (optional)</span>
+        </button>
+
+        {noteOpen && (
+          <input
+            type="text"
+            value={sessionNotes}
+            onChange={(e) => onChangeSessionNotes(e.target.value)}
+            maxLength={240}
+            placeholder="e.g., Shoulder felt great, ready to increase weight next week"
+            className="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-on-surface placeholder:text-outline font-body text-body-sm focus:border-primary focus:outline-none"
+          />
+        )}
+      </section>
+
+      {/* Bottom Exercise Navigation */}
+      <footer className="pt-gutter-md border-t border-outline-variant flex items-center justify-between gap-gutter-sm">
+        <div className="flex items-center gap-gutter-sm">
+          {exercises.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={onPrevExercise}
+                disabled={currentExIndex === 0}
+                className="inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-lg py-gutter-sm rounded-md bg-surface-container text-on-surface-variant border border-outline-variant font-label text-label-lg disabled:opacity-40"
+              >
+                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                  skip_previous
+                </span>
+                <span>Prev</span>
+              </button>
+              <button
+                type="button"
+                onClick={onNextExercise}
+                className="inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-lg py-gutter-sm rounded-md bg-surface-container-high text-on-surface border border-outline-variant font-label text-label-lg hover:bg-surface-container-highest"
+              >
+                <span>Next</span>
+                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                  skip_next
+                </span>
+              </button>
+            </>
           )}
         </div>
-      </div>
 
-      {/* Optional Session Note */}
-      <div className="bg-[#181b25] border border-[#2b3548] rounded-xl px-3.5 py-2.5">
-        <label
-          htmlFor="session-note-input"
-          className="block font-metric text-[10px] font-semibold uppercase tracking-wider text-[#86948a] mb-1.5"
-        >
-          Session Note (optional)
-        </label>
-        <input
-          id="session-note-input"
-          type="text"
-          value={sessionNotes}
-          onChange={(e) => onChangeSessionNotes(e.target.value)}
-          maxLength={240}
-          placeholder="e.g. Cable curl felt great, knee tight on squats"
-          className="w-full bg-[#111520] border border-[#2b3548] focus:border-[#4edea3] rounded-lg px-3 py-2 text-xs text-[#dfe2ef] placeholder-[#68746d] outline-none transition-colors"
-        />
-      </div>
-
-      {/* Bottom Actions */}
-      <div className="flex gap-2">
-        {exercises.length > 1 && (
-          <>
-            <button
-              type="button"
-              onClick={onPrevExercise}
-              disabled={currentExIndex === 0}
-              className="h-12 px-3 rounded-xl bg-[#262a34] text-[#dfe2ef] font-headline text-xs font-semibold flex items-center justify-center gap-1 border border-[#353943] active:scale-95 disabled:opacity-40"
-            >
-              <span className="material-symbols-outlined text-[18px]">skip_previous</span>
-              <span>Prev</span>
-            </button>
-            <button
-              type="button"
-              onClick={onNextExercise}
-              className="h-12 px-3.5 rounded-xl bg-[#262a34] text-[#dfe2ef] font-headline text-xs font-semibold flex items-center justify-center gap-1 border border-[#353943] active:scale-95"
-            >
-              <span>Next</span>
-              <span className="material-symbols-outlined text-[18px]">skip_next</span>
-            </button>
-          </>
-        )}
         <button
           type="button"
           onClick={onFinishSession}
           disabled={isSaving}
-          className="flex-1 h-12 rounded-xl bg-[#4edea3] text-[#003824] font-headline text-sm font-bold flex items-center justify-center gap-2 active:scale-95 shadow-md shadow-[#4edea3]/20 disabled:opacity-50"
+          className={`inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-lg py-gutter-sm rounded-md font-label text-label-lg transition-all duration-state-change disabled:opacity-50 ${
+            allSetsComplete
+              ? 'bg-primary-container text-on-primary-container hover:opacity-90'
+              : 'bg-surface-container text-on-surface-variant border border-outline-variant hover:bg-surface-container-high hover:text-on-surface'
+          }`}
         >
-          <span>{isSaving ? 'Saving...' : 'Save & Finish Workout'}</span>
-          <span className="material-symbols-outlined text-[18px]">done_all</span>
+          <span>{isSaving ? 'Saving...' : 'Finish'}</span>
         </button>
-      </div>
+      </footer>
 
-      {/* In-Workout Movement Queue Bottom Sheet Drawer */}
+      {/* In-Workout Exercise List Drawer */}
       {showQueueDrawer && (
         <div
-          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-page-margin"
           onClick={() => setShowQueueDrawer(false)}
         >
           <div
-            className="w-full max-w-lg bg-[#161a26] border-t sm:border border-[#2b3548] rounded-t-2xl sm:rounded-2xl p-5 pb-safe max-h-[82vh] flex flex-col gap-3 shadow-2xl"
+            className="w-full max-w-md bg-surface-container border-t sm:border border-outline-variant rounded-t-xl sm:rounded-lg p-gutter-xl pb-safe max-h-[82vh] flex flex-col gap-gutter-md shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#4edea3]">format_list_numbered</span>
+            <div className="flex items-center justify-between gap-gutter-sm">
+              <div className="flex items-center gap-gutter-sm">
+                <span className="material-symbols-outlined text-primary">format_list_numbered</span>
                 <div>
-                  <h3 className="font-headline text-base font-bold text-[#dfe2ef]">Exercise List</h3>
-                  <span className="font-metric text-[10px] text-[#86948a]">
-                    {allCompletedSets.length}/{totalPrescribedSets} sets complete • Reorder or jump to any movement
+                  <h3 className="font-headline text-headline-md text-on-surface">Exercise list</h3>
+                  <span className="font-body text-body-sm text-on-surface-variant tabular-nums">
+                    {allCompletedSets.length}/{totalPrescribedSets} sets logged • Reorder or jump
                   </span>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowQueueDrawer(false)}
-                className="w-8 h-8 rounded-lg bg-[#262a34] text-[#bbcabf] hover:text-[#dfe2ef] flex items-center justify-center"
+                className="w-9 h-9 rounded-full bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center"
                 aria-label="Close queue drawer"
               >
-                <span className="material-symbols-outlined text-[18px]">close</span>
+                <span className="material-symbols-outlined text-title-md">close</span>
               </button>
             </div>
 
-            <div className="flex flex-col gap-2 overflow-y-auto pr-1">
+            <div className="flex flex-col gap-gutter-sm overflow-y-auto pr-1">
               {exercises.map((ex, idx) => {
-                const doneCount = allCompletedSets.filter((s) => s.exercise_id === ex.exercise_id).length;
+                const doneCount = allCompletedSets.filter(
+                  (s) => s.exercise_id === ex.exercise_id
+                ).length;
                 const targetCount = ex.sets || 3;
                 const statusLabel =
                   doneCount >= targetCount
                     ? `Done ${doneCount}/${targetCount}`
                     : doneCount > 0
-                    ? `In Progress ${doneCount}/${targetCount}`
+                    ? `In progress ${doneCount}/${targetCount}`
                     : `Pending ${doneCount}/${targetCount}`;
                 const isActive = idx === currentExIndex;
 
                 return (
                   <div
                     key={`${ex.exercise_id}-${idx}`}
-                    className={`flex items-center justify-between gap-2 p-3 rounded-xl border ${
+                    className={`flex items-center justify-between gap-gutter-sm p-gutter-md rounded-md border ${
                       isActive
-                        ? 'bg-[#1c2530] border-[#4edea3]/50'
+                        ? 'bg-secondary-container/40 border-primary/50'
                         : doneCount >= targetCount
-                        ? 'bg-[#10b981]/10 border-[#10b981]/30'
-                        : 'bg-[#1c1f29] border-[#262a34]'
+                        ? 'bg-secondary-container/20 border-secondary/30'
+                        : 'bg-surface-container-low border-outline-variant'
                     }`}
                   >
                     <div className="flex flex-col min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-metric text-xs font-bold text-[#4edea3]">
+                      <div className="flex items-center gap-gutter-xs">
+                        <span className="font-mono text-body-sm font-bold text-primary tabular-nums">
                           {String(idx + 1).padStart(2, '0')}
                         </span>
-                        <span className="font-headline text-sm font-semibold text-[#dfe2ef] truncate">
+                        <span className="font-title text-title-md text-on-surface truncate">
                           {ex.name}
                         </span>
-                        {isActive && (
-                          <span className="font-metric text-[9px] px-1.5 py-0.5 rounded bg-[#4edea3] text-[#003824] font-bold shrink-0">
-                            ACTIVE
-                          </span>
-                        )}
                       </div>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span
-                          className={`font-metric text-[10px] font-semibold ${
-                            doneCount >= targetCount
-                              ? 'text-[#4edea3]'
-                              : doneCount > 0
-                              ? 'text-[#ffb95f]'
-                              : 'text-[#86948a]'
-                          }`}
-                        >
-                          {statusLabel}
-                        </span>
-                        <span className="font-metric text-[10px] text-[#86948a]">• {ex.primary_muscle}</span>
-                      </div>
+                      <span
+                        className={`font-body text-body-sm ${
+                          doneCount >= targetCount
+                            ? 'text-primary'
+                            : doneCount > 0
+                            ? 'text-tertiary'
+                            : 'text-on-surface-variant'
+                        }`}
+                      >
+                        {statusLabel} • {ex.primary_muscle}
+                      </span>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-gutter-xs shrink-0">
                       <button
                         type="button"
                         onClick={() => onMoveExercise(idx, 'up')}
                         disabled={idx === 0}
                         aria-label={`Move ${ex.name} up`}
-                        className="w-7 h-7 rounded bg-[#262a34] text-[#bbcabf] hover:text-[#dfe2ef] flex items-center justify-center disabled:opacity-30"
+                        className="w-8 h-8 rounded-sm bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center disabled:opacity-30"
                       >
-                        <span className="material-symbols-outlined text-[15px]">arrow_upward</span>
+                        <span className="material-symbols-outlined text-body-md">arrow_upward</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => onMoveExercise(idx, 'down')}
                         disabled={idx === exercises.length - 1}
                         aria-label={`Move ${ex.name} down`}
-                        className="w-7 h-7 rounded bg-[#262a34] text-[#bbcabf] hover:text-[#dfe2ef] flex items-center justify-center disabled:opacity-30"
+                        className="w-8 h-8 rounded-sm bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center disabled:opacity-30"
                       >
-                        <span className="material-symbols-outlined text-[15px]">arrow_downward</span>
+                        <span className="material-symbols-outlined text-body-md">arrow_downward</span>
                       </button>
                       <button
                         type="button"
@@ -714,9 +753,9 @@ export default function ActiveSetHUD({
                           onSelectExercise(idx);
                           setShowQueueDrawer(false);
                         }}
-                        className="h-7 px-2.5 rounded bg-[#4edea3] text-[#003824] font-metric text-[10px] font-bold uppercase active:scale-95"
+                        className="min-h-[32px] px-gutter-sm rounded-sm bg-primary-container text-on-primary-container font-label text-label-sm active:scale-95"
                       >
-                        Do Now
+                        Do now
                       </button>
                     </div>
                   </div>

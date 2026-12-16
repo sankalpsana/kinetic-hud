@@ -6,11 +6,11 @@ import type { EquipmentCategory, UserEquipment } from '@/types/workout';
 interface UniversalCatalogModalProps {
   isOpen: boolean;
   items: UserEquipment[];
+  initialQuery?: string;
   initialFocusSearch?: boolean;
   onToggleItem: (tag: string) => void;
   onInspectItem: (item: UserEquipment) => void;
-  onAddMissingWithAI: (query: string) => void;
-  onAddMissingManually: (query: string) => void;
+  onOpenCustomAdd: (query: string) => void;
   onClose: () => void;
 }
 
@@ -25,14 +25,14 @@ const CATEGORY_TABS: Array<{ id: 'all' | EquipmentCategory; label: string }> = [
 export default function UniversalCatalogModal({
   isOpen,
   items,
+  initialQuery = '',
   initialFocusSearch = false,
   onToggleItem,
   onInspectItem,
-  onAddMissingWithAI,
-  onAddMissingManually,
+  onOpenCustomAdd,
   onClose,
 }: UniversalCatalogModalProps) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [categoryFilter, setCategoryFilter] = useState<'all' | EquipmentCategory>('all');
 
   const filteredItems = useMemo(() => {
@@ -57,22 +57,24 @@ export default function UniversalCatalogModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="universal-catalog-title"
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 pt-safe pb-safe bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-page-margin pt-safe pb-safe bg-black/80 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-[#141824] border-t sm:border border-[#2b3548] rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[88dvh] overflow-hidden"
+        className="w-full max-w-md bg-surface-container border-t sm:border border-outline-variant rounded-t-xl sm:rounded-lg shadow-2xl flex flex-col max-h-[88dvh] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="p-4 border-b border-[#242b3d] bg-[#191f2e] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="material-symbols-outlined text-[#4edea3] text-[22px]">public</span>
+        <div className="p-gutter-lg border-b border-outline-variant bg-surface-container-low flex items-center justify-between gap-gutter-sm">
+          <div className="flex items-center gap-gutter-sm min-w-0">
+            <span className="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">
+              public
+            </span>
             <div className="min-w-0">
-              <h3 id="universal-catalog-title" className="font-headline text-base font-bold text-[#dfe2ef]">
-                All Gym Equipment
+              <h3 id="universal-catalog-title" className="font-headline text-headline-md text-on-surface">
+                All gym equipment
               </h3>
-              <p className="font-body text-[11px] text-[#86948a]">
-                Browse or search community equipment and add to your gym
+              <p className="font-body text-body-sm text-on-surface-variant">
+                Search the full equipment database
               </p>
             </div>
           </div>
@@ -80,14 +82,14 @@ export default function UniversalCatalogModal({
             type="button"
             onClick={onClose}
             aria-label="Close equipment catalog"
-            className="w-8 h-8 rounded-full bg-[#242b3d] text-[#bbcabf] hover:text-white flex items-center justify-center shrink-0"
+            className="w-9 h-9 rounded-full bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center shrink-0"
           >
-            <span className="material-symbols-outlined text-[18px]">close</span>
+            <span className="material-symbols-outlined text-title-md">close</span>
           </button>
         </div>
 
         {/* Search & Category Filters */}
-        <div className="p-3.5 border-b border-[#242b3d] bg-[#161a26] space-y-2.5">
+        <div className="p-gutter-md border-b border-outline-variant bg-surface-container flex flex-col gap-gutter-sm">
           <div className="relative">
             <input
               type="text"
@@ -95,9 +97,9 @@ export default function UniversalCatalogModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search machine name or type..."
-              className="w-full h-10 pl-9 pr-8 rounded-xl bg-[#0a0d14] border border-[#2b3548] text-sm text-[#dfe2ef] placeholder-[#656f7d] focus:outline-none focus:border-[#4edea3]"
+              className="w-full min-h-[44px] pl-10 pr-9 rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
             />
-            <span className="material-symbols-outlined absolute left-2.5 top-2.5 text-[#656f7d] text-[18px]">
+            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-title-md">
               search
             </span>
             {query && (
@@ -105,14 +107,14 @@ export default function UniversalCatalogModal({
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Clear catalog search"
-                className="absolute right-2.5 top-2.5 text-[#86948a] hover:text-white"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface"
               >
-                <span className="material-symbols-outlined text-[17px]">close</span>
+                <span className="material-symbols-outlined text-title-md">close</span>
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-gutter-xs overflow-x-auto">
             {CATEGORY_TABS.map((tab) => {
               const active = categoryFilter === tab.id;
               return (
@@ -120,10 +122,10 @@ export default function UniversalCatalogModal({
                   key={tab.id}
                   type="button"
                   onClick={() => setCategoryFilter(tab.id)}
-                  className={`px-2.5 py-1 rounded-full font-metric text-[10px] font-bold uppercase whitespace-nowrap transition-all ${
+                  className={`min-h-[32px] px-gutter-md rounded-full font-label text-label-sm whitespace-nowrap border transition-colors ${
                     active
-                      ? 'bg-[#4edea3] text-[#003824]'
-                      : 'bg-[#1c1f29] text-[#86948a] hover:text-[#dfe2ef] border border-[#262a34]'
+                      ? 'bg-secondary-container text-on-secondary-container border-primary'
+                      : 'bg-surface-container-high text-on-surface-variant border-outline-variant hover:text-on-surface'
                   }`}
                 >
                   {tab.label}
@@ -133,8 +135,8 @@ export default function UniversalCatalogModal({
           </div>
         </div>
 
-        {/* Catalog List or Empty Search -> Add Flow */}
-        <div className="p-3.5 overflow-y-auto space-y-2 flex-1">
+        {/* Catalog List */}
+        <div className="p-gutter-md overflow-y-auto flex flex-col gap-gutter-sm flex-1">
           {filteredItems.length > 0 ? (
             filteredItems.map((item) => {
               const inMyGym = item.in_user_gym !== false;
@@ -142,32 +144,32 @@ export default function UniversalCatalogModal({
                 <div
                   key={item.equipment_tag}
                   onClick={() => onInspectItem(item)}
-                  className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-[#181b25] hover:bg-[#1f2433] border border-[#262a34] cursor-pointer transition-colors"
+                  className="flex items-center justify-between gap-gutter-sm p-gutter-md rounded-md bg-surface-container-low hover:bg-surface-container-high border border-outline-variant cursor-pointer transition-colors"
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="flex items-center gap-gutter-md min-w-0 flex-1">
                     {item.image_url ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
                         src={item.image_url}
                         alt={item.display_name}
-                        className="w-11 h-11 rounded-lg object-cover bg-[#0a0d14] border border-[#2b3548] shrink-0"
+                        className="w-10 h-10 rounded-md object-cover bg-surface-container-lowest border border-outline-variant shrink-0"
                         onError={(e) => {
                           e.currentTarget.style.display = 'none';
                         }}
                       />
                     ) : (
-                      <div className="w-11 h-11 rounded-lg bg-[#252a36] flex items-center justify-center shrink-0">
-                        <span className="material-symbols-outlined text-[#86948a] text-[18px]">
+                      <div className="w-10 h-10 rounded-md bg-surface-container-high flex items-center justify-center shrink-0">
+                        <span className="material-symbols-outlined text-on-surface-variant text-title-md">
                           fitness_center
                         </span>
                       </div>
                     )}
                     <div className="flex flex-col min-w-0 flex-1">
-                      <span className="font-body text-sm font-semibold text-[#dfe2ef] leading-snug line-clamp-2 break-words">
+                      <span className="font-title text-title-md text-on-surface leading-snug line-clamp-2 break-words">
                         {item.display_name}
                       </span>
-                      <span className="font-body text-[11px] text-[#86948a] truncate mt-0.5">
-                        {item.resistance_curve || item.common_gym_brands || 'Tap to inspect'}
+                      <span className="font-body text-body-sm text-on-surface-variant truncate">
+                        {item.resistance_curve || item.common_gym_brands || 'Tap to view details'}
                       </span>
                     </div>
                   </div>
@@ -178,53 +180,39 @@ export default function UniversalCatalogModal({
                       e.stopPropagation();
                       onToggleItem(item.equipment_tag);
                     }}
-                    className={`shrink-0 h-8 px-3 rounded-lg font-metric text-[10px] font-bold uppercase transition-colors ${
+                    className={`shrink-0 min-h-[34px] px-gutter-md rounded-md font-label text-label-sm border transition-colors ${
                       inMyGym && item.is_available
-                        ? 'bg-[#262a34] text-[#bbcabf] border border-[#353943] hover:text-[#ffb95f]'
-                        : 'bg-[#4edea3]/15 hover:bg-[#4edea3] text-[#4edea3] hover:text-[#003824] border border-[#4edea3]/35'
+                        ? 'bg-surface-container-high text-on-surface-variant border-outline-variant hover:text-tertiary'
+                        : 'bg-secondary-container text-on-secondary-container border-primary/40 hover:opacity-90'
                     }`}
                   >
-                    {inMyGym && item.is_available ? 'Disable' : '+ Add'}
+                    {inMyGym && item.is_available ? 'Turn off' : '+ Add'}
                   </button>
                 </div>
               );
             })
           ) : (
-            <div className="py-8 px-4 bg-[#181b25] border border-[#2b3548] rounded-xl text-center flex flex-col items-center gap-3">
-              <span className="material-symbols-outlined text-[#86948a] text-[34px]">search_off</span>
+            <div className="py-8 px-gutter-md bg-surface-container-low border border-outline-variant rounded-md text-center flex flex-col items-center gap-gutter-md">
+              <span className="material-symbols-outlined text-on-surface-variant text-[32px]">
+                search_off
+              </span>
               <div>
-                <h4 className="font-headline text-sm font-bold text-[#dfe2ef]">
-                  No equipment matched &ldquo;{trimmedQuery || 'this filter'}&rdquo;
-                </h4>
-                <p className="font-body text-xs text-[#86948a] mt-1">
-                  Add it so you can enable it in your gym and share it in the catalog.
+                <h4 className="font-title text-title-md text-on-surface">No results found</h4>
+                <p className="font-body text-body-sm text-on-surface-variant mt-1">
+                  Nothing matched &ldquo;{trimmedQuery || 'this filter'}&rdquo; in the database.
                 </p>
               </div>
-              {trimmedQuery && (
-                <div className="flex flex-col sm:flex-row gap-2 w-full">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onAddMissingWithAI(trimmedQuery);
-                    }}
-                    className="flex-1 h-10 px-4 rounded-xl bg-[#4edea3] hover:bg-[#10b981] text-[#003824] font-headline text-xs font-bold uppercase flex items-center justify-center gap-1.5"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
-                    <span>Not found? Add &ldquo;{trimmedQuery}&rdquo;</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onAddMissingManually(trimmedQuery);
-                    }}
-                    className="h-10 px-3.5 rounded-xl bg-[#262f3e] hover:bg-[#344054] text-[#dfe2ef] font-headline text-xs font-bold uppercase"
-                  >
-                    Add Manually
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenCustomAdd(trimmedQuery);
+                }}
+                className="w-full min-h-[44px] rounded-md bg-primary-container text-on-primary-container font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs"
+              >
+                <span className="material-symbols-outlined text-title-md">add</span>
+                <span>Add custom equipment</span>
+              </button>
             </div>
           )}
         </div>

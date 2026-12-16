@@ -9,40 +9,41 @@ interface RecapViewProps {
 
 export default function RecapView({ summary, onEditCurrent }: RecapViewProps) {
   return (
-    <>
-      {/* Header Card */}
-      <div className="rounded-xl bg-[#1c1f29] p-4 shadow-lg flex flex-col gap-3 border border-[#1F2937]">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-full bg-[#4edea3]/15 flex items-center justify-center text-[#4edea3]">
-              <span className="material-symbols-outlined text-[24px]">verified</span>
-            </div>
-            <div>
-              <span className="font-metric text-[10px] text-[#4edea3] uppercase font-bold tracking-widest">
-                Workout Saved
-              </span>
-              <h1 className="font-headline text-[19px] font-bold text-[#dfe2ef]">{summary.split_name}</h1>
-            </div>
+    <div className="flex flex-col gap-gutter-lg">
+      {/* Workout Saved Summary Card */}
+      <article className="rounded-lg bg-surface-container border border-outline-variant p-gutter-lg flex flex-col gap-gutter-lg">
+        <header className="flex items-start gap-gutter-md">
+          <span className="w-10 h-10 rounded-full bg-secondary-container text-primary inline-flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              verified
+            </span>
+          </span>
+          <div className="flex flex-col gap-gutter-xs min-w-0">
+            <span className="font-label text-label-sm text-primary uppercase">
+              Workout saved
+            </span>
+            <h1 className="font-display text-display-md-mobile text-on-surface break-words">
+              {summary.split_name}
+            </h1>
           </div>
-        </div>
+        </header>
 
-        <div className="grid grid-cols-2 gap-3 bg-[#0f131c] rounded-xl p-3 border border-[#262a34]">
-          <div className="flex flex-col items-center justify-center p-2 rounded-lg bg-[#181b25]/60">
-            <span className="font-metric text-[11px] text-[#86948a] uppercase tracking-wider font-semibold">
-              Session Duration
+        <div className="grid grid-cols-2 gap-gutter-sm">
+          <div className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-sm text-on-surface-variant uppercase">
+              Duration
             </span>
-            <span className="font-metric text-2xl font-bold text-[#dfe2ef] mt-0.5">
-              {summary.duration_minutes} <span className="text-sm font-normal text-[#86948a]">MINS</span>
+            <span className="font-mono text-mono-lg tabular-nums text-on-surface">
+              {summary.duration_minutes} min
             </span>
           </div>
-          <div className="flex flex-col items-center justify-center p-2 rounded-lg bg-[#181b25]/60">
-            <span className="font-metric text-[11px] text-[#86948a] uppercase tracking-wider font-semibold">
-              Hard Working Sets
+          <div className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-sm text-on-surface-variant uppercase">
+              Sets logged
             </span>
-            <span className="font-metric text-2xl font-bold text-[#4edea3] mt-0.5">
-              {summary.completed_sets} <span className="text-sm font-normal text-[#86948a]">SETS</span>
+            <span className="font-mono text-mono-lg tabular-nums text-primary">
+              {summary.completed_sets} {summary.completed_sets === 1 ? 'set' : 'sets'}
             </span>
-            <span className="font-metric text-[10px] text-[#86948a]">Focused Working Sets</span>
           </div>
         </div>
 
@@ -50,117 +51,96 @@ export default function RecapView({ summary, onEditCurrent }: RecapViewProps) {
           <button
             type="button"
             onClick={onEditCurrent}
-            className="w-full py-2 bg-[#262f3e] hover:bg-[#344054] text-[#dfe2ef] rounded-lg text-xs font-headline font-bold uppercase flex items-center justify-center gap-1.5 transition-all"
+            className="w-full min-h-[44px] px-gutter-md rounded-md bg-surface-container-high border border-outline-variant text-on-surface font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs hover:bg-surface-container-highest transition-colors duration-state-change"
           >
-            <span className="material-symbols-outlined text-[16px]">edit_note</span>
-            <span>Edit Logged Exercises / Sets</span>
+            <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+              edit
+            </span>
+            <span>Edit logged sets</span>
           </button>
         )}
-      </div>
+      </article>
 
-      {/* Actionable Next-Session Targets */}
-      <section className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[18px] text-[#4edea3]">bolt</span>
-            <h2 className="font-headline text-[16px] text-[#dfe2ef] font-semibold">
-              Actionable Next-Session Targets
-            </h2>
+      {/* Goal for Next Session */}
+      {summary.progression_verdicts.length > 0 && (
+        <section className="flex flex-col gap-gutter-sm">
+          <div className="flex items-center gap-gutter-xs">
+            <span className="material-symbols-outlined text-title-md text-primary" aria-hidden="true">
+              bolt
+            </span>
+            <h2 className="font-title text-title-md text-on-surface">Goal for next session</h2>
           </div>
-          <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
-            Weight Progression
-          </span>
-        </div>
 
-        <div className="flex flex-col gap-2.5">
-          {summary.progression_verdicts.map((verdict, idx) => {
-            const isApproved =
-              verdict.status.toLowerCase().includes('approved') || verdict.verdict_badge.includes('+');
-            const isPlateau = verdict.status.toLowerCase().includes('plateau');
+          <div className="flex flex-col gap-gutter-sm">
+            {summary.progression_verdicts.map((verdict, idx) => {
+              const isApproved =
+                verdict.status.toLowerCase().includes('approved') ||
+                verdict.verdict_badge.includes('+');
+              const isPlateau = verdict.status.toLowerCase().includes('plateau');
 
-            return (
-              <div
-                key={idx}
-                className={`flex flex-col p-3.5 rounded-xl border transition-all ${
-                  isPlateau
-                    ? 'bg-[#ef4444]/10 border-[#ef4444]/30'
-                    : isApproved
-                    ? 'bg-[#181b25] border-[#4edea3]/30 shadow-sm'
-                    : 'bg-[#181b25] border-[#353943]'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex flex-col">
-                    <span className="font-headline text-[15px] text-[#dfe2ef] font-semibold">
+              return (
+                <article
+                  key={idx}
+                  className="rounded-lg bg-surface-container border border-outline-variant p-gutter-lg flex flex-col gap-gutter-sm"
+                >
+                  <div className="flex items-start justify-between gap-gutter-sm">
+                    <h3 className="font-headline text-headline-md text-on-surface break-words">
                       {verdict.exercise_name}
-                    </span>
+                    </h3>
                     <span
-                      className={`font-metric text-[11px] font-bold mt-0.5 ${
-                        isPlateau ? 'text-[#ef4444]' : isApproved ? 'text-[#4edea3]' : 'text-[#ffb95f]'
+                      className={`px-gutter-sm py-0.5 rounded-full bg-surface-container-high font-label text-label-sm tabular-nums shrink-0 ${
+                        isPlateau ? 'text-error' : isApproved ? 'text-primary' : 'text-tertiary'
                       }`}
                     >
-                      {verdict.status.toUpperCase()}
+                      {verdict.verdict_badge}
                     </span>
                   </div>
-                  <span
-                    className={`px-2.5 py-1 rounded font-metric text-xs font-bold shrink-0 border ${
-                      isPlateau
-                        ? 'bg-[#ef4444]/20 text-[#ef4444] border-[#ef4444]/40'
-                        : isApproved
-                        ? 'bg-[#4edea3]/15 text-[#4edea3] border-[#4edea3]/30'
-                        : 'bg-[#ffb95f]/15 text-[#ffb95f] border-[#ffb95f]/30'
-                    }`}
-                  >
-                    {verdict.verdict_badge}
+                  <p className="font-body text-body-sm text-on-surface-variant text-pretty">
+                    {verdict.recommendation}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Recovery Estimate */}
+      {summary.recovery_statuses.length > 0 && (
+        <section className="flex flex-col gap-gutter-sm">
+          <div className="flex items-center gap-gutter-xs">
+            <span className="material-symbols-outlined text-title-md text-tertiary" aria-hidden="true">
+              hourglass_top
+            </span>
+            <h2 className="font-title text-title-md text-on-surface">Recovery estimate</h2>
+          </div>
+
+          <article className="rounded-lg bg-surface-container border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+            {summary.recovery_statuses.map((rec, idx) => (
+              <div key={idx} className="flex flex-col gap-gutter-xs">
+                <div className="flex items-center justify-between gap-gutter-sm">
+                  <span className="font-label text-label-lg text-on-surface">
+                    {rec.muscle_group}
+                  </span>
+                  <span className="font-body text-body-sm text-on-surface-variant tabular-nums">
+                    {rec.readiness}
                   </span>
                 </div>
-
-                <p className="font-body text-[12px] text-[#bbcabf] mt-2 leading-relaxed">
-                  {verdict.recommendation}
-                </p>
+                <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-surface-enter ${
+                      rec.recovery_percent >= 75
+                        ? 'bg-primary-container'
+                        : 'bg-tertiary-container'
+                    }`}
+                    style={{ width: `${Math.max(8, rec.recovery_percent)}%` }}
+                  />
+                </div>
               </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Muscle Recovery Decay Bars */}
-      <section className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[18px] text-[#ffb95f]">hourglass_top</span>
-            <h2 className="font-headline text-[16px] text-[#dfe2ef] font-semibold">
-              Muscle Recovery Status
-            </h2>
-          </div>
-          <span className="font-metric text-[10px] text-[#86948a] uppercase tracking-wider">
-            Recovery Time
-          </span>
-        </div>
-
-        <div className="bg-[#181b25] rounded-xl p-4 border border-[#1F2937] flex flex-col gap-3.5 shadow-sm">
-          {summary.recovery_statuses.map((rec, idx) => (
-            <div key={idx} className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-headline font-semibold text-[#dfe2ef]">{rec.muscle_group}</span>
-                <span className="font-metric text-[11px] text-[#bbcabf]">{rec.readiness}</span>
-              </div>
-              <div className="w-full h-2 bg-[#262a34] rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    rec.recovery_percent >= 80
-                      ? 'bg-[#4edea3]'
-                      : rec.recovery_percent >= 50
-                      ? 'bg-[#93c5fd]'
-                      : 'bg-[#ffb95f]'
-                  }`}
-                  style={{ width: `${rec.recovery_percent}%` }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-    </>
+            ))}
+          </article>
+        </section>
+      )}
+    </div>
   );
 }

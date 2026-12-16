@@ -30,6 +30,7 @@ def _with_key_status(row: Dict[str, Any], user: AuthenticatedUser) -> Dict[str, 
     resolved = resolve_user_key_status(user, bind_to_request=False)
     return {
         **row,
+        "onboarding_completed": bool(row.get("onboarding_completed", False)),
         "coach_memory": prune_coach_memory(row.get("coach_memory")),
         "has_gemini_key": resolved.has_personal_gemini_key,
         "gemini_key_last4": resolved.gemini_key_last4,
@@ -58,6 +59,7 @@ def get_profile(user: AuthenticatedUser = Depends(get_current_user)):
         "experience_level": "intermediate",
         "weekly_days": 4,
         "extra_notes": "",
+        "onboarding_completed": False,
     }
     ins = supabase.table("user_profiles").upsert(default_profile, on_conflict="user_id").execute()
     row = ins.data[0] if ins.data else default_profile
