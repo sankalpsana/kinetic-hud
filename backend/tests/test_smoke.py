@@ -1352,6 +1352,90 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertTrue(r_put.json()["onboarding_completed"])
         self.assertEqual(saved_payloads[-1]["extra_notes"], "Keep elbows tucked")
 
+    def test_synthesized_metadata_normalization(self):
+        from services.plan_translator import (
+            VALID_MUSCLES,
+            VALID_PATTERNS,
+            VALID_SVG_TAGS,
+            _normalize_movement_pattern,
+            _normalize_primary_muscle,
+            _normalize_svg_tag,
+        )
+
+        m1 = _normalize_primary_muscle("Clavicular Pectoral", query="Incline Dumbbell Fly", split_hint="PUSH")
+        p1 = _normalize_movement_pattern("Hypertrophy Movement", query="Incline Dumbbell Fly", muscle=m1)
+        s1 = _normalize_svg_tag("clavicular pectoral", m1)
+        self.assertEqual(m1, "Upper Chest")
+        self.assertEqual(p1, "Chest Fly")
+        self.assertEqual(s1, "chest")
+        self.assertIn(m1, VALID_MUSCLES)
+        self.assertIn(p1, VALID_PATTERNS)
+        self.assertIn(s1, VALID_SVG_TAGS)
+
+        m2 = _normalize_primary_muscle("Prime Movers", query="Lat Pull Down Machine", split_hint="PULL")
+        p2 = _normalize_movement_pattern("Hypertrophy Movement", query="Lat Pull Down Machine", muscle=m2)
+        self.assertEqual(m2, "Lats")
+        self.assertEqual(p2, "Vertical Pull")
+
+    def test_admin_merge_preserves_user_exercise_weights(self):
+        from routers.admin import _merge_user_exercise_weights
+
+        upserted = []
+        deleted_eq = []
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "user_exercise_weights":
+                def select_side(_cols):
+                    sel = MagicMock()
+                    def eq_side(_col, eid):
+                        ex = MagicMock()
+                        if eid == "src-ex":
+                            ex.execute.return_value.data = [
+                                {
+                                    "user_id": "u1",
+                                    "exercise_id": "src-ex",
+                                    "best_weight_kg": 60.0,
+                                    "last_weight_kg": 55.0,
+                                    "last_reps": 10,
+                                    "last_rpe": 8.5,
+                                    "recommended_weight_kg": 57.5,
+                                    "last_session_id": "sess-new",
+                                    "last_performed_at": "2026-12-16T08:00:00Z",
+                                }
+                            ]
+                        else:
+                            ex.execute.return_value.data = [
+                                {
+                                    "user_id": "u1",
+                                    "exercise_id": "tgt-ex",
+                                    "best_weight_kg": 65.0,
+                                    "last_weight_kg": 50.0,
+                                    "last_reps": 8,
+                                    "last_rpe": 8.0,
+                                    "recommended_weight_kg": 52.5,
+                                    "last_session_id": "sess-old",
+                                    "last_performed_at": "2026-12-10T08:00:00Z",
+                                }
+                            ]
+                        return ex
+                    sel.eq.side_effect = eq_side
+                    return sel
+
+                tbl.select.side_effect = select_side
+                tbl.upsert.side_effect = lambda payload, on_conflict=None: upserted.append(payload) or MagicMock()
+                tbl.delete.return_value.eq.side_effect = lambda _col, eid: deleted_eq.append(eid) or MagicMock()
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+        _merge_user_exercise_weights(mock_sb, "src-ex", "tgt-ex")
+        self.assertEqual(len(upserted), 1)
+        self.assertEqual(upserted[0]["exercise_id"], "tgt-ex")
+        self.assertEqual(upserted[0]["best_weight_kg"], 65.0)
+        self.assertEqual(upserted[0]["last_weight_kg"], 55.0)
+        self.assertEqual(deleted_eq, ["src-ex"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

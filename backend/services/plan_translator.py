@@ -16,6 +16,73 @@ VALID_SPLITS = {"PUSH", "PULL", "LEGS"}
 VALID_ROTATIONS = {"A", "B"}
 VALID_PROFILES = {"lengthened", "shortened", "even"}
 VALID_TIERS = {"S", "A", "B", "C"}
+VALID_MUSCLES = {
+    "Chest",
+    "Upper Chest",
+    "Lats",
+    "Upper Back",
+    "Traps",
+    "Shoulders",
+    "Rear Delts",
+    "Biceps",
+    "Triceps",
+    "Quadriceps",
+    "Hamstrings",
+    "Glutes",
+    "Adductors",
+    "Calves",
+    "Abs",
+}
+VALID_PATTERNS = {
+    "Horizontal Press",
+    "Vertical Press",
+    "Incline Press",
+    "Chest Fly",
+    "Vertical Pull",
+    "Horizontal Pull",
+    "Squat",
+    "Hinge",
+    "Lunge",
+    "Isolation",
+    "Lateral Raise",
+    "Face Pull",
+    "Fly",
+    "Bicep Curl",
+    "Shrug",
+    "Calf Raise",
+    "Core",
+}
+VALID_SVG_TAGS = {
+    "quads",
+    "hamstrings",
+    "glutes",
+    "lats",
+    "chest",
+    "delts",
+    "triceps",
+    "biceps",
+    "traps",
+    "calves",
+    "abs",
+    "adductors",
+}
+_MUSCLE_TO_SVG: Dict[str, str] = {
+    "chest": "chest",
+    "upper chest": "chest",
+    "lats": "lats",
+    "upper back": "lats",
+    "traps": "traps",
+    "shoulders": "delts",
+    "rear delts": "delts",
+    "biceps": "biceps",
+    "triceps": "triceps",
+    "quadriceps": "quads",
+    "hamstrings": "hamstrings",
+    "glutes": "glutes",
+    "adductors": "adductors",
+    "calves": "calves",
+    "abs": "abs",
+}
 
 _SHORTHAND_EXPANSIONS: Dict[str, str] = {
     "db": "dumbbell",
@@ -92,6 +159,126 @@ def _safe_choice(val: Any, allowed: set[str], default: str) -> str:
     return s if s in allowed else default
 
 
+_MUSCLE_ALIASES: Dict[str, str] = {
+    "clavicular pectoral": "Upper Chest",
+    "clavicular chest": "Upper Chest",
+    "upper pectoral": "Upper Chest",
+    "upper chest": "Upper Chest",
+    "pectoral": "Chest",
+    "pectorals": "Chest",
+    "sternal chest": "Chest",
+    "chest": "Chest",
+    "lat": "Lats",
+    "lats": "Lats",
+    "iliac lats": "Lats",
+    "upper back": "Upper Back",
+    "rhomboids": "Upper Back",
+    "mid back": "Upper Back",
+    "trap": "Traps",
+    "traps": "Traps",
+    "rear delt": "Rear Delts",
+    "rear delts": "Rear Delts",
+    "posterior delt": "Rear Delts",
+    "shoulder": "Shoulders",
+    "shoulders": "Shoulders",
+    "delts": "Shoulders",
+    "lateral delts": "Shoulders",
+    "front delts": "Shoulders",
+    "bicep": "Biceps",
+    "biceps": "Biceps",
+    "brachialis": "Biceps",
+    "tricep": "Triceps",
+    "triceps": "Triceps",
+    "quad": "Quadriceps",
+    "quads": "Quadriceps",
+    "quadriceps": "Quadriceps",
+    "hamstring": "Hamstrings",
+    "hamstrings": "Hamstrings",
+    "glute": "Glutes",
+    "glutes": "Glutes",
+    "adductor": "Adductors",
+    "adductors": "Adductors",
+    "calf": "Calves",
+    "calves": "Calves",
+    "ab": "Abs",
+    "abs": "Abs",
+    "core": "Abs",
+}
+
+_SPLIT_DEFAULT_MUSCLE: Dict[str, str] = {
+    "PUSH": "Chest",
+    "PULL": "Lats",
+    "LEGS": "Quadriceps",
+}
+
+
+def _normalize_primary_muscle(raw: Any, query: str = "", split_hint: str = "PULL") -> str:
+    s = str(raw or "").strip()
+    if s in VALID_MUSCLES:
+        return s
+    mapped = _MUSCLE_ALIASES.get(s.lower())
+    if mapped:
+        return mapped
+    q = (query or "").lower()
+    if "upper" in q and any(k in q for k in ("chest", "press", "fly", "incline")):
+        return "Upper Chest"
+    for key, val in _MUSCLE_ALIASES.items():
+        if re.search(rf"\b{re.escape(key)}\b", q):
+            return val
+    return _SPLIT_DEFAULT_MUSCLE.get(split_hint.upper(), "Lats")
+
+
+def _normalize_movement_pattern(raw: Any, query: str = "", muscle: str = "") -> str:
+    s = str(raw or "").strip()
+    if s in VALID_PATTERNS:
+        return s
+    sl = s.lower()
+    if "incline" in sl and "press" in sl:
+        return "Incline Press" if "incline" in (query or "").lower() else "Horizontal Press"
+    if "fly" in sl or "flye" in sl:
+        return "Chest Fly" if "chest" in muscle.lower() else "Fly"
+    if "press" in sl:
+        return "Vertical Press" if "shoulder" in muscle.lower() else "Horizontal Press"
+
+    q = (query or "").lower()
+    if any(k in q for k in ("pulldown", "pull-down", "pull down", "pullup", "pull-up", "chinup")):
+        return "Vertical Pull"
+    if any(k in q for k in ("row",)):
+        return "Horizontal Pull"
+    if any(k in q for k in ("fly", "flye", "pec deck")):
+        return "Chest Fly" if "chest" in muscle.lower() or "pec" in q else "Fly"
+    if any(k in q for k in ("overhead press", "shoulder press", "military press")):
+        return "Vertical Press"
+    if any(k in q for k in ("press", "dip")):
+        return "Horizontal Press"
+    if "squat" in q or "leg press" in q:
+        return "Squat"
+    if any(k in q for k in ("rdl", "deadlift", "thrust")):
+        return "Hinge"
+    if any(k in q for k in ("lunge", "split squat")):
+        return "Lunge"
+    if "lateral raise" in q:
+        return "Lateral Raise"
+    if "face pull" in q:
+        return "Face Pull"
+    if "curl" in q:
+        return "Bicep Curl" if "bicep" in muscle.lower() else "Isolation"
+    if "shrug" in q:
+        return "Shrug"
+    if "calf" in q:
+        return "Calf Raise"
+    if any(k in q for k in ("crunch", "leg raise", "ab ")):
+        return "Core"
+    return "Isolation"
+
+
+def _normalize_svg_tag(raw: Any, primary_muscle: str) -> str:
+    s = str(raw or "").strip().lower()
+    if s in VALID_SVG_TAGS:
+        return s
+    return _MUSCLE_TO_SVG.get(primary_muscle.lower(), "chest")
+
+
 async def _load_catalog_and_aliases(supabase: Client) -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
     def _fetch():
         ex_rows = supabase.table("exercises").select("*").execute().data or []
@@ -144,6 +331,7 @@ async def _semantic_match_candidate(
         {
             "name": e["canonical_name"],
             "muscle": e.get("primary_muscle", ""),
+            "pattern": e.get("movement_pattern", ""),
             "equipment_tag": e.get("equipment_tag", ""),
         }
         for e in shortlist
@@ -213,21 +401,26 @@ async def _synthesize_exercise_metadata(
 ) -> Dict[str, Any]:
     """Generate canonical biomechanical fields for an unseen movement using Gemini."""
     title_name = query.strip().title()
+    safe_split = _safe_choice(split_hint.upper(), VALID_SPLITS, "PULL")
+    safe_rotation = _safe_choice(rotation_hint.upper(), VALID_ROTATIONS, "A")
+    default_muscle = _normalize_primary_muscle(primary_muscle_hint, query=query, split_hint=safe_split)
+    default_pattern = _normalize_movement_pattern("", query=query, muscle=default_muscle)
+    default_equipment = normalize_equipment_tag(equipment_hint) or "machine"
     default_meta = {
         "canonical_name": title_name,
-        "primary_muscle": primary_muscle_hint or "Prime Movers",
-        "movement_pattern": "Hypertrophy Movement",
-        "equipment_tag": equipment_hint or "machine",
-        "primary_split": _safe_choice(split_hint.upper(), VALID_SPLITS, "PULL"),
-        "split_rotation": _safe_choice(rotation_hint.upper(), VALID_ROTATIONS, "A"),
-        "target_division": (primary_muscle_hint or "general_hypertrophy").lower().replace(" ", "_"),
+        "primary_muscle": default_muscle,
+        "movement_pattern": default_pattern,
+        "equipment_tag": default_equipment,
+        "primary_split": safe_split,
+        "split_rotation": safe_rotation,
+        "target_division": default_muscle.lower().replace(" ", "_"),
         "resistance_profile": "lengthened",
         "stability_tier": "A",
         "joint_stress_flags": [],
         "biomechanical_cue": "Control 3-second eccentric and pause briefly in the deep lengthened stretch.",
         "tempo_recommendation": "3s controlled eccentric, 1s stretch hold, explosive concentric",
         "rest_default_seconds": 120,
-        "target_muscle_svg_tag": (primary_muscle_hint or "quads").lower(),
+        "target_muscle_svg_tag": _normalize_svg_tag("", default_muscle),
     }
     if not has_gemini_key():
         return default_meta
@@ -240,8 +433,8 @@ Hints -> muscle: "{primary_muscle_hint}", equipment: "{equipment_hint}", split: 
 Return strict JSON with these exact keys:
 {{
   "canonical_name": "Clean standardized title case name",
-  "primary_muscle": "One of: Chest, Upper Chest, Lats, Upper Back, Traps, Shoulders, Rear Delts, Biceps, Triceps, Quadriceps, Hamstrings, Glutes, Adductors, Calves, Abs",
-  "movement_pattern": "e.g. Horizontal Press, Vertical Pull, Squat, Hinge, Isolation, Lateral Raise, Bicep Curl, Core",
+  "primary_muscle": "EXACTLY one of: Chest, Upper Chest, Lats, Upper Back, Traps, Shoulders, Rear Delts, Biceps, Triceps, Quadriceps, Hamstrings, Glutes, Adductors, Calves, Abs",
+  "movement_pattern": "EXACTLY one of: Horizontal Press, Vertical Press, Incline Press, Chest Fly, Vertical Pull, Horizontal Pull, Squat, Hinge, Lunge, Isolation, Lateral Raise, Face Pull, Fly, Bicep Curl, Shrug, Calf Raise, Core",
   "equipment_tag": "snake_case tag e.g. barbell, dumbbells, squat_rack, adjustable_bench, cable_crossover, lat_pulldown, cable_row, hack_squat, leg_press, leg_extension_curl, machine, bodyweight",
   "primary_split": "PUSH or PULL or LEGS",
   "split_rotation": "A or B",
@@ -272,11 +465,22 @@ Return strict JSON with these exact keys:
 
         resp = await asyncio.to_thread(_call)
         data = json.loads(resp.text)
+        norm_muscle = _normalize_primary_muscle(
+            data.get("primary_muscle"),
+            query=str(data.get("canonical_name") or query),
+            split_hint=str(data.get("primary_split") or safe_split),
+        )
+        norm_pattern = _normalize_movement_pattern(
+            data.get("movement_pattern"),
+            query=str(data.get("canonical_name") or query),
+            muscle=norm_muscle,
+        )
+        norm_eq = normalize_equipment_tag(str(data.get("equipment_tag") or default_meta["equipment_tag"])) or default_meta["equipment_tag"]
         return {
             "canonical_name": str(data.get("canonical_name") or title_name).strip(),
-            "primary_muscle": str(data.get("primary_muscle") or default_meta["primary_muscle"]).strip(),
-            "movement_pattern": str(data.get("movement_pattern") or default_meta["movement_pattern"]).strip(),
-            "equipment_tag": str(data.get("equipment_tag") or default_meta["equipment_tag"]).strip().lower(),
+            "primary_muscle": norm_muscle,
+            "movement_pattern": norm_pattern,
+            "equipment_tag": norm_eq,
             "primary_split": _safe_choice(str(data.get("primary_split", "")).upper(), VALID_SPLITS, default_meta["primary_split"]),
             "split_rotation": _safe_choice(str(data.get("split_rotation", "")).upper(), VALID_ROTATIONS, default_meta["split_rotation"]),
             "target_division": str(data.get("target_division") or default_meta["target_division"]).strip().lower(),
@@ -286,7 +490,7 @@ Return strict JSON with these exact keys:
             "biomechanical_cue": str(data.get("biomechanical_cue") or default_meta["biomechanical_cue"]).strip(),
             "tempo_recommendation": str(data.get("tempo_recommendation") or default_meta["tempo_recommendation"]).strip(),
             "rest_default_seconds": int(data.get("rest_default_seconds") or 120),
-            "target_muscle_svg_tag": str(data.get("target_muscle_svg_tag") or default_meta["target_muscle_svg_tag"]).strip().lower(),
+            "target_muscle_svg_tag": _normalize_svg_tag(data.get("target_muscle_svg_tag"), norm_muscle),
         }
     except Exception as exc:
         raise_if_personal_key_error(exc)

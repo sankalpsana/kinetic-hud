@@ -76,6 +76,58 @@ def verify_exercise(
     return {"success": True, "exercise": res.data[0]}
 
 
+def _merge_user_exercise_weights(supabase, source_id: str, target_id: str) -> None:
+    """Preserve highest PRs and most recent logged session weights when merging two exercises."""
+    src_rows = (
+        supabase.table("user_exercise_weights")
+        .select("*")
+        .eq("exercise_id", source_id)
+        .execute()
+        .data
+        or []
+    )
+    if not src_rows:
+        return
+
+    tgt_rows = (
+        supabase.table("user_exercise_weights")
+        .select("*")
+        .eq("exercise_id", target_id)
+        .execute()
+        .data
+        or []
+    )
+    tgt_by_user = {str(r["user_id"]): r for r in tgt_rows if r.get("user_id")}
+
+    for src in src_rows:
+        uid = str(src.get("user_id") or "")
+        if not uid:
+            continue
+        tgt = tgt_by_user.get(uid)
+        if not tgt:
+            payload = {**src, "exercise_id": target_id}
+            supabase.table("user_exercise_weights").upsert(payload, on_conflict="user_id,exercise_id").execute()
+            continue
+
+        src_perf = str(src.get("last_performed_at") or "")
+        tgt_perf = str(tgt.get("last_performed_at") or "")
+        newer = src if src_perf > tgt_perf else tgt
+        merged = {
+            "user_id": uid,
+            "exercise_id": target_id,
+            "best_weight_kg": max(float(src.get("best_weight_kg") or 0), float(tgt.get("best_weight_kg") or 0)),
+            "last_weight_kg": newer.get("last_weight_kg"),
+            "last_reps": newer.get("last_reps"),
+            "last_rpe": newer.get("last_rpe"),
+            "recommended_weight_kg": newer.get("recommended_weight_kg"),
+            "last_session_id": newer.get("last_session_id"),
+            "last_performed_at": max(src_perf, tgt_perf) or newer.get("last_performed_at"),
+        }
+        supabase.table("user_exercise_weights").upsert(merged, on_conflict="user_id,exercise_id").execute()
+
+    supabase.table("user_exercise_weights").delete().eq("exercise_id", source_id).execute()
+
+
 @router.delete("/exercises/{exercise_id}")
 def delete_or_merge_exercise(
     exercise_id: str,
@@ -83,7 +135,7 @@ def delete_or_merge_exercise(
     body: Optional[AdminExerciseMergeRequest] = Body(default=None),
     user: AuthenticatedUser = Depends(require_reviewer),
 ):
-    """Delete an AI-created duplicate exercise, optionally merging logs & aliases into an existing canonical row."""
+    """Delete an AI-created duplicate exercise, optionally merging logs, weights & aliases into an existing canonical row."""
     supabase = get_supabase()
     target_id = merge_into_id or (body.merge_into_id if body else None)
 
@@ -99,8 +151,9 @@ def delete_or_merge_exercise(
         if not target_res.data:
             raise HTTPException(status_code=404, detail="Merge target exercise not found")
 
-        # Rewire historical set_logs and aliases
+        # Rewire historical set_logs, tracked weights, and aliases
         supabase.table("set_logs").update({"exercise_id": target_id}).eq("exercise_id", exercise_id).execute()
+        _merge_user_exercise_weights(supabase, exercise_id, target_id)
         supabase.table("exercise_aliases").update({"canonical_id": target_id}).eq("canonical_id", exercise_id).execute()
         try:
             supabase.table("exercise_aliases").insert(
