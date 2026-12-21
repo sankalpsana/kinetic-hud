@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { useSupabaseAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { clearSummaryCache } from '@/lib/summaryCache';
+import { invalidateCachedReadiness } from '@/lib/readinessCache';
 import type { BodyScan, UserProfile } from '@/types/workout';
 
 const GOAL_LABELS: Record<string, string> = {
@@ -157,6 +158,7 @@ export default function ProfilePage() {
 
   const handleSignOut = async () => {
     clearSummaryCache(user?.id);
+    invalidateCachedReadiness(user?.id);
     try {
       sessionStorage.removeItem('custom_plan_translate');
     } catch {

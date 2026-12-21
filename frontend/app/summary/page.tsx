@@ -17,6 +17,10 @@ import {
   setCachedSessions,
   setCachedSummary,
 } from '@/lib/summaryCache';
+import {
+  invalidateCachedReadiness,
+  setCachedReadinessFromLatestSession,
+} from '@/lib/readinessCache';
 import type {
   CanonicalExerciseOption,
   PastSession,
@@ -172,6 +176,11 @@ function SummaryContent() {
       setPastSessions(remaining);
       if (user?.id) {
         setCachedSessions(user.id, { sessions: remaining, hasMore: hasMoreSessions });
+        if (remaining[0]) {
+          setCachedReadinessFromLatestSession(user.id, remaining[0]);
+        } else {
+          invalidateCachedReadiness(user.id);
+        }
       }
       showToast(`Session "${sessionToDelete.split_name}" and linked sets removed`);
       if (summary?.session_id === sessionToDelete.id) {
@@ -326,6 +335,13 @@ function SummaryContent() {
         if (user?.id) {
           setCachedSummary(user.id, recalcData);
         }
+      }
+      if (user?.id && pastSessions[0]?.id === sessionId) {
+        setCachedReadinessFromLatestSession(user.id, {
+          id: sessionId,
+          split_type: recalcData.split_type || pastSessions[0].split_type,
+          split_name: recalcData.split_name || editFormData.split_name,
+        });
       }
 
       showToast('Workout changes saved and progression recalculated!');

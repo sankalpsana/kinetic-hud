@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import HUDHeader from '@/components/layout/HUDHeader';
 import { api } from '@/lib/api';
@@ -11,6 +11,11 @@ import {
   saveActiveWorkout,
   type ActiveWorkoutState,
 } from '@/lib/activeWorkout';
+import {
+  getCachedReadiness,
+  setCachedReadinessFromLatestSession,
+} from '@/lib/readinessCache';
+import { getCachedSessions } from '@/lib/summaryCache';
 
 const SPLIT_OPTIONS = [
   'Pull Day A',
@@ -55,12 +60,14 @@ export default function ReadinessPage() {
   const [sorenessText, setSorenessText] = useState<string>('');
   const [sorenessOpen, setSorenessOpen] = useState<boolean>(false);
   const [splitName, setSplitName] = useState<string>('Pull Day A');
+  const [isResolvingSplit, setIsResolvingSplit] = useState<boolean>(true);
   const [customPlanText, setCustomPlanText] = useState<string>('');
   const [estimatedFinish, setEstimatedFinish] = useState<string>('--:--');
   const [lastSessionInfo, setLastSessionInfo] = useState<string | null>(null);
   const [isLaunching, setIsLaunching] = useState<boolean>(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [pendingReplaceWorkout, setPendingReplaceWorkout] = useState<ActiveWorkoutState | null>(null);
+  const userPickedSplitRef = useRef<boolean>(false);
 
   const selectedDurationMeta =
     DURATION_CARDS.find((c) => c.time === timeMinutes) || DURATION_CARDS[1];
@@ -79,32 +86,54 @@ export default function ReadinessPage() {
   useEffect(() => {
     if (authLoading || !user) return;
     let mounted = true;
+    const activeUserId = user.id;
 
-    api
-      .getReadinessBootstrap()
-      .then((res) => {
+    async function loadRecommendation() {
+      // 1. Hydrate immediately from user-scoped readiness cache (fallback to cached Logbook page 1)
+      let hadCache = false;
+      const cached = getCachedReadiness(activeUserId);
+      if (cached && mounted && !userPickedSplitRef.current) {
+        setSplitName(cached.splitName);
+        setLastSessionInfo(cached.lastSessionInfo);
+        setIsResolvingSplit(false);
+        hadCache = true;
+      } else {
+        const cachedSessions = getCachedSessions(activeUserId);
+        const latestCached = cachedSessions?.sessions?.[0];
+        if (latestCached?.split_type && mounted && !userPickedSplitRef.current) {
+          const derived = setCachedReadinessFromLatestSession(activeUserId, latestCached);
+          setSplitName(derived.splitName);
+          setLastSessionInfo(derived.lastSessionInfo);
+          setIsResolvingSplit(false);
+          hadCache = true;
+        }
+      }
+
+      // 2. Quietly revalidate from backend (catches workouts logged on other devices)
+      try {
+        const res = await api.getReadinessBootstrap();
         if (!mounted) return;
         const latest = res.latest_session;
         if (latest?.split_type) {
-          const CYCLE = ['PULL_A', 'PUSH_A', 'LEGS_A', 'PULL_B', 'PUSH_B', 'LEGS_B'] as const;
-          const SPLIT_LABEL_MAP: Record<string, string> = {
-            PULL_A: 'Pull Day A',
-            PUSH_A: 'Push Day A',
-            LEGS_A: 'Legs Day A',
-            PULL_B: 'Pull Day B',
-            PUSH_B: 'Push Day B',
-            LEGS_B: 'Legs Day B',
-          };
-          const lastType = latest.split_type.toUpperCase();
-          const idx = CYCLE.indexOf(lastType as (typeof CYCLE)[number]);
-          const nextType = idx !== -1 ? CYCLE[(idx + 1) % CYCLE.length] : 'PULL_A';
-          const nextLabel = SPLIT_LABEL_MAP[nextType] || 'Pull Day A';
-          setSplitName(nextLabel);
-          setLastSessionInfo(`Last logged: ${latest.split_name || lastType}`);
+          const fresh = setCachedReadinessFromLatestSession(activeUserId, latest);
+          if (!userPickedSplitRef.current) {
+            setSplitName((prev) => (prev === fresh.splitName ? prev : fresh.splitName));
+            setLastSessionInfo((prev) =>
+              prev === fresh.lastSessionInfo ? prev : fresh.lastSessionInfo
+            );
+          }
+        } else if (!hadCache && !userPickedSplitRef.current) {
+          setSplitName('Pull Day A');
+          setLastSessionInfo(null);
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Keep cached value if offline/error
+      } finally {
+        if (mounted) setIsResolvingSplit(false);
+      }
+    }
 
+    void loadRecommendation();
     return () => {
       mounted = false;
     };
@@ -328,7 +357,11 @@ export default function ReadinessPage() {
                       )}
                     </div>
                     <h1 className="font-display text-display-md-mobile text-on-surface text-balance">
-                      {splitName}
+                      {isResolvingSplit ? (
+                        <span className="inline-block h-7 w-40 rounded-md bg-surface-container-highest animate-pulse align-middle" />
+                      ) : (
+                        splitName
+                      )}
                     </h1>
                     <p className="font-body text-body-sm text-on-surface-variant tabular-nums">
                       {selectedDurationMeta.exercises} • {timeMinutes} min • Finish ~{estimatedFinish}
@@ -342,13 +375,17 @@ export default function ReadinessPage() {
                     aria-label="Choose workout day"
                   >
                     {SPLIT_OPTIONS.map((split) => {
-                      const active = splitName === split;
+                      const active = !isResolvingSplit && splitName === split;
                       return (
                         <button
                           key={split}
                           type="button"
                           aria-pressed={active}
-                          onClick={() => setSplitName(split)}
+                          onClick={() => {
+                            userPickedSplitRef.current = true;
+                            setIsResolvingSplit(false);
+                            setSplitName(split);
+                          }}
                           className={`min-h-[36px] px-gutter-md py-gutter-xs rounded-full border font-label text-label-sm transition-colors duration-state-change ${
                             active
                               ? 'bg-secondary-container text-on-secondary-container border-primary'
