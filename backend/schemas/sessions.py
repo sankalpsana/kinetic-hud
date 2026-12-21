@@ -24,3 +24,22 @@ class SetCreateRequest(BaseModel):
     weight_kg: float
     reps: int
     rpe: Optional[float] = 8.0
+
+
+class BatchSetItem(BaseModel):
+    id: Optional[str] = None
+    exercise_id: str
+    set_number: int
+    weight_kg: float
+    reps: int
+    rpe: Optional[float] = 8.0
+
+
+class SessionFullUpdateRequest(BaseModel):
+    split_name: Optional[str] = None
+    duration_minutes: Optional[int] = None
+    energy_score: Optional[int] = None
+    soreness_flags: Optional[List[str]] = None
+    sets: List[BatchSetItem] = []
+    deleted_set_ids: List[str] = []
+    deleted_exercise_ids: List[str] = []

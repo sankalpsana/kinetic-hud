@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import NavigationDock from "@/components/layout/NavigationDock";
 import ActiveWorkoutBar from "@/components/layout/ActiveWorkoutBar";
+import ModalWarmup from "@/components/layout/ModalWarmup";
 
 export const viewport: Viewport = {
   themeColor: "#0D1510",
@@ -53,6 +54,7 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-surface text-on-surface font-body antialiased min-h-screen flex flex-col selection:bg-primary-container/30 selection:text-primary">
+        <ModalWarmup />
         <div className="flex-1 w-full max-w-md mx-auto flex flex-col">
           {children}
         </div>

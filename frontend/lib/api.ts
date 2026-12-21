@@ -37,6 +37,15 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
+const DIRECT_API_BASE = (process.env.NEXT_PUBLIC_MODAL_API_URL || '').replace(/\/+$/, '');
+
+function resolveApiUrl(path: string): string {
+  if (DIRECT_API_BASE && path.startsWith('/api/')) {
+    return `${DIRECT_API_BASE}${path}`;
+  }
+  return path;
+}
+
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const authHeaders = await getAuthHeaders();
   const mergedHeaders = {
@@ -44,7 +53,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     ...(options.headers as Record<string, string> | undefined),
   };
 
-  const res = await fetch(path, {
+  const res = await fetch(resolveApiUrl(path), {
     ...options,
     headers: mergedHeaders,
     cache: 'no-store',
@@ -68,7 +77,7 @@ export const api = {
   // Health warmup
   health: async () => {
     try {
-      return await fetch('/api/health', { cache: 'no-store' }).then((r) => r.json());
+      return await fetch(resolveApiUrl('/api/health'), { cache: 'no-store' }).then((r) => r.json());
     } catch {
       return null;
     }
@@ -233,10 +242,42 @@ export const api = {
     }),
 
   // Sessions & Sets CRUD
-  getSessions: (limit = 30, offset = 0) =>
-    apiRequest<{ sessions: PastSession[]; total: number }>(
-      `/api/sessions?limit=${limit}&offset=${offset}`
-    ),
+  getSessions: (limit = 10, offset = 0, includeRecap = false) => {
+    const params = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset),
+    });
+    if (includeRecap) params.set('include_recap', '1');
+    return apiRequest<{
+      sessions: PastSession[];
+      total: number;
+      has_more?: boolean;
+      latest_recap?: SummaryData | null;
+    }>(`/api/sessions?${params.toString()}`);
+  },
+  updateSessionFull: (
+    sessionId: string,
+    payload: {
+      split_name?: string;
+      duration_minutes?: number;
+      energy_score?: number;
+      soreness_flags?: string[];
+      sets: Array<{
+        id?: string;
+        exercise_id: string;
+        set_number: number;
+        weight_kg: number;
+        reps: number;
+        rpe: number;
+      }>;
+      deleted_set_ids?: string[];
+      deleted_exercise_ids?: string[];
+    }
+  ) =>
+    apiRequest<SummaryData>(`/api/sessions/${sessionId}/full`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   updateSession: (
     sessionId: string,
     payload: { split_name?: string; duration_minutes?: number; energy_score?: number }

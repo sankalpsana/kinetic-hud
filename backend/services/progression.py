@@ -435,15 +435,15 @@ def recompute_user_exercise_weights(
             print(f"user_exercise_weights upsert note ({eid}): {exc}")
 
 
-def audit_session_sets(
+def audit_session_sets_with_counts(
     supabase: Client,
     user_id: str,
     session_id: str,
     sets_list: List[Any],
     target_reps_by_id: Optional[Dict[str, str]] = None,
     session_elapsed_hours: float = 0.0,
-) -> Tuple[List[ProgressionVerdict], List[RecoveryStatus], float, int]:
-    """Audit all sets in a session for progression verdicts, live recovery statuses, volume, and hard sets."""
+) -> Tuple[List[ProgressionVerdict], List[RecoveryStatus], float, int, Dict[str, int]]:
+    """Audit all sets in a session and also return per-muscle working-set counts for snapshots."""
     completed = [s for s in sets_list if int(_get_field(s, "reps", 0)) > 0]
     total_hard_sets = len(completed)
     total_volume = sum(
@@ -516,7 +516,94 @@ def audit_session_sets(
         muscle_set_counts=muscle_set_counts,
         elapsed_hours_by_muscle=elapsed_by_muscle,
     )
-    return progression_verdicts, recovery_statuses, round(total_volume, 1), total_hard_sets
+    return progression_verdicts, recovery_statuses, round(total_volume, 1), total_hard_sets, muscle_set_counts
+
+
+def audit_session_sets(
+    supabase: Client,
+    user_id: str,
+    session_id: str,
+    sets_list: List[Any],
+    target_reps_by_id: Optional[Dict[str, str]] = None,
+    session_elapsed_hours: float = 0.0,
+) -> Tuple[List[ProgressionVerdict], List[RecoveryStatus], float, int]:
+    """Audit all sets in a session for progression verdicts, live recovery statuses, volume, and hard sets."""
+    verdicts, recovery_statuses, volume, hard_sets, _ = audit_session_sets_with_counts(
+        supabase=supabase,
+        user_id=user_id,
+        session_id=session_id,
+        sets_list=sets_list,
+        target_reps_by_id=target_reps_by_id,
+        session_elapsed_hours=session_elapsed_hours,
+    )
+    return verdicts, recovery_statuses, volume, hard_sets
+
+
+def build_summary_snapshot(
+    progression_verdicts: List[ProgressionVerdict],
+    volume_delta_kg: float,
+    completed_sets: int,
+    total_volume_kg: float,
+    muscle_set_counts: Dict[str, int],
+) -> Dict[str, Any]:
+    """Build immutable session-scoped recap snapshot (never stores static recovery percentages)."""
+    return {
+        "progression_verdicts": [
+            v.model_dump() if hasattr(v, "model_dump") else dict(v)
+            for v in progression_verdicts
+        ],
+        "volume_delta_kg": round(float(volume_delta_kg or 0.0), 1),
+        "completed_sets": int(completed_sets or 0),
+        "total_volume_kg": round(float(total_volume_kg or 0.0), 1),
+        "muscle_set_counts": {str(k): int(v) for k, v in (muscle_set_counts or {}).items()},
+    }
+
+
+def hydrate_recap_from_snapshot(
+    session_row: Dict[str, Any],
+    snapshot: Any,
+    now: Optional[datetime] = None,
+) -> Optional[Dict[str, Any]]:
+    """Return read-only recap payload combining stored verdicts with live time-decayed recovery."""
+    if not isinstance(snapshot, dict) or not snapshot:
+        return None
+    muscle_counts_raw = snapshot.get("muscle_set_counts")
+    muscle_set_counts: Dict[str, int] = (
+        {str(k): int(v) for k, v in muscle_counts_raw.items()}
+        if isinstance(muscle_counts_raw, dict)
+        else {}
+    )
+    trained_muscles = set(muscle_set_counts.keys())
+
+    elapsed_hours = 0.0
+    created_str = session_row.get("created_at")
+    if created_str:
+        try:
+            ref_now = now or datetime.now(timezone.utc)
+            dt = datetime.fromisoformat(str(created_str).replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            elapsed_hours = max(0.0, (ref_now - dt).total_seconds() / 3600.0)
+        except Exception:
+            elapsed_hours = 0.0
+
+    elapsed_map = {m: elapsed_hours for m in trained_muscles}
+    recovery_statuses = compute_recovery_statuses(
+        trained_muscles=trained_muscles,
+        muscle_set_counts=muscle_set_counts,
+        elapsed_hours_by_muscle=elapsed_map,
+    )
+    return {
+        "session_id": str(session_row.get("id") or ""),
+        "split_type": session_row.get("split_type") or "PULL_A",
+        "split_name": session_row.get("split_name") or "Workout",
+        "duration_minutes": int(session_row.get("duration_minutes") or 0),
+        "total_volume_kg": float(snapshot.get("total_volume_kg") or session_row.get("total_volume_kg") or 0.0),
+        "completed_sets": int(snapshot.get("completed_sets") or 0),
+        "volume_delta_kg": float(snapshot.get("volume_delta_kg") or 0.0),
+        "progression_verdicts": snapshot.get("progression_verdicts") or [],
+        "recovery_statuses": [r.model_dump() for r in recovery_statuses],
+    }
 
 
 def build_history_context(supabase: Client, user_id: str, limit: int = 7) -> Dict[str, Any]:

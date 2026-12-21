@@ -6,6 +6,9 @@ import type { PastSession } from '@/types/workout';
 interface HistoryTimelineProps {
   sessions: PastSession[];
   isLoading: boolean;
+  hasMore?: boolean;
+  isLoadingMore?: boolean;
+  onLoadMore?: () => void;
   onRefresh: () => void;
   onEdit: (session: PastSession) => void;
   onDelete: (session: PastSession) => void;
@@ -15,6 +18,9 @@ interface HistoryTimelineProps {
 export default function HistoryTimeline({
   sessions,
   isLoading,
+  hasMore = false,
+  isLoadingMore = false,
+  onLoadMore,
   onRefresh,
   onEdit,
   onDelete,
@@ -174,6 +180,27 @@ export default function HistoryTimeline({
             </article>
           );
         })
+      )}
+
+      {!isLoading && hasMore && onLoadMore && (
+        <button
+          type="button"
+          onClick={onLoadMore}
+          disabled={isLoadingMore}
+          className="w-full min-h-[44px] px-gutter-lg rounded-md bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs disabled:opacity-50"
+        >
+          {isLoadingMore ? (
+            <>
+              <span className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+              <span>Loading older workouts...</span>
+            </>
+          ) : (
+            <>
+              <span className="material-symbols-outlined text-title-md">expand_more</span>
+              <span>Load older workouts</span>
+            </>
+          )}
+        </button>
       )}
     </div>
   );

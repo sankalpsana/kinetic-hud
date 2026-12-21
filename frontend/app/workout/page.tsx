@@ -14,6 +14,7 @@ import {
   getActiveWorkout,
   saveActiveWorkout,
 } from '@/lib/activeWorkout';
+import { invalidateCachedSessions, setCachedSummary } from '@/lib/summaryCache';
 import type { CompletedSet, ExerciseItem, SessionSwapItem } from '@/types/workout';
 
 const AUTO_REST_KEY = 'kinetic_hud_auto_rest';
@@ -701,9 +702,12 @@ function WorkoutContent() {
         swaps,
         sets: setsToLog,
       });
-      sessionStorage.setItem('last_workout_summary', JSON.stringify(data));
       if (user?.id) {
+        setCachedSummary(user.id, data);
+        invalidateCachedSessions(user.id);
         clearActiveWorkout(user.id);
+      } else {
+        sessionStorage.setItem('last_workout_summary', JSON.stringify(data));
       }
       router.push('/summary?completed=1');
     } catch (e) {

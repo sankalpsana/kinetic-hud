@@ -10,12 +10,21 @@ import DeleteSessionDialog from '@/components/summary/DeleteSessionDialog';
 import confetti from 'canvas-confetti';
 import { api } from '@/lib/api';
 import { useSupabaseAuth } from '@/lib/auth';
+import {
+  clearSummaryCache,
+  getCachedSessions,
+  getCachedSummary,
+  setCachedSessions,
+  setCachedSummary,
+} from '@/lib/summaryCache';
 import type {
   CanonicalExerciseOption,
   PastSession,
   SessionExercise,
   SummaryData,
 } from '@/types/workout';
+
+const SESSIONS_PAGE_SIZE = 10;
 
 function SummaryContent() {
   const router = useRouter();
@@ -29,6 +38,8 @@ function SummaryContent() {
   );
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [pastSessions, setPastSessions] = useState<PastSession[]>([]);
+  const [hasMoreSessions, setHasMoreSessions] = useState<boolean>(false);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(true);
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
 
@@ -55,31 +66,64 @@ function SummaryContent() {
     return () => cancelAnimationFrame(raf);
   }, [isCompletedLaunch]);
 
-  const fetchSessions = useCallback(async () => {
-    setIsLoadingHistory(true);
-    try {
-      const data = await api.getSessions(30, 0);
-      const sessions = data.sessions || [];
-      setPastSessions(sessions);
+  const userId = user?.id;
 
-      if (sessions.length > 0 && !sessionStorage.getItem('last_workout_summary')) {
-        try {
-          const recalc = await api.recalculateSession(sessions[0].id);
-          setSummary(recalc);
-        } catch {
-          // Ignore recalc error
-        }
+  const fetchSessions = useCallback(
+    async (options?: { silent?: boolean; includeRecap?: boolean }) => {
+      if (!options?.silent) {
+        setIsLoadingHistory(true);
       }
+      try {
+        const data = await api.getSessions(
+          SESSIONS_PAGE_SIZE,
+          0,
+          options?.includeRecap ?? true
+        );
+        const sessions = data.sessions || [];
+        const hasMore = Boolean(data.has_more);
+        setPastSessions(sessions);
+        setHasMoreSessions(hasMore);
+        if (userId) {
+          setCachedSessions(userId, { sessions, hasMore });
+        }
+        if (data.latest_recap) {
+          setSummary(data.latest_recap);
+          if (userId) {
+            setCachedSummary(userId, data.latest_recap);
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to load sessions:', err);
+      } finally {
+        setIsLoadingHistory(false);
+      }
+    },
+    [userId]
+  );
+
+  const handleLoadMoreSessions = useCallback(async () => {
+    if (isLoadingMore || !hasMoreSessions) return;
+    setIsLoadingMore(true);
+    try {
+      const data = await api.getSessions(SESSIONS_PAGE_SIZE, pastSessions.length, false);
+      const nextRows = data.sessions || [];
+      setPastSessions((prev) => {
+        const seen = new Set(prev.map((s) => s.id));
+        return [...prev, ...nextRows.filter((s) => !seen.has(s.id))];
+      });
+      setHasMoreSessions(Boolean(data.has_more));
     } catch (err) {
-      console.warn('Failed to load sessions:', err);
+      console.warn('Failed to load older sessions:', err);
+      showToast('Could not load older workouts.');
     } finally {
-      setIsLoadingHistory(false);
+      setIsLoadingMore(false);
     }
-  }, []);
+  }, [hasMoreSessions, isLoadingMore, pastSessions.length]);
 
   useEffect(() => {
     if (authLoading || !user) return;
     let mounted = true;
+    const activeUserId = user.id;
 
     async function initSummary() {
       if (isCompletedLaunch) {
@@ -95,27 +139,22 @@ function SummaryContent() {
         }
       }
 
-      const stored = sessionStorage.getItem('last_workout_summary');
-      if (stored && mounted) {
-        try {
-          const parsed = JSON.parse(stored) as SummaryData;
-          setSummary(parsed);
-        } catch {
-          // Ignore parse error
-        }
+      // Hydrate synchronously from user-scoped client cache for 0 ms perceived navigation
+      const cachedSummary = getCachedSummary(activeUserId);
+      if (cachedSummary && mounted) {
+        setSummary(cachedSummary);
+      }
+      const cachedPage = getCachedSessions(activeUserId);
+      if (cachedPage && cachedPage.sessions.length > 0 && mounted) {
+        setPastSessions(cachedPage.sessions);
+        setHasMoreSessions(cachedPage.hasMore);
+        setIsLoadingHistory(false);
       }
 
-      api
-        .listExercises()
-        .then((res) => {
-          if (mounted && res.exercises?.length) {
-            setAvailableExercises(res.exercises);
-            setSelectedAddExerciseId(res.exercises[0].id);
-          }
-        })
-        .catch(() => {});
-
-      await fetchSessions();
+      await fetchSessions({
+        silent: Boolean(cachedPage && cachedPage.sessions.length > 0),
+        includeRecap: !isCompletedLaunch || !cachedSummary,
+      });
     }
 
     initSummary();
@@ -129,11 +168,18 @@ function SummaryContent() {
     setIsDeleting(true);
     try {
       await api.deleteSession(sessionToDelete.id);
-      setPastSessions((prev) => prev.filter((s) => s.id !== sessionToDelete.id));
+      const remaining = pastSessions.filter((s) => s.id !== sessionToDelete.id);
+      setPastSessions(remaining);
+      if (user?.id) {
+        setCachedSessions(user.id, { sessions: remaining, hasMore: hasMoreSessions });
+      }
       showToast(`Session "${sessionToDelete.split_name}" and linked sets removed`);
       if (summary?.session_id === sessionToDelete.id) {
         setSummary(null);
-        sessionStorage.removeItem('last_workout_summary');
+        if (user?.id) {
+          clearSummaryCache(user.id);
+          setCachedSessions(user.id, { sessions: remaining, hasMore: hasMoreSessions });
+        }
       }
     } catch (err) {
       console.error('Error deleting session:', err);
@@ -151,7 +197,21 @@ function SummaryContent() {
       duration_minutes: session.duration_minutes,
       energy_score: session.energy_score || 4,
       exercises: JSON.parse(JSON.stringify(session.exercises)),
+      deleted_set_ids: [],
+      deleted_exercise_ids: [],
     });
+
+    if (availableExercises.length === 0) {
+      api
+        .listExercises()
+        .then((res) => {
+          if (res.exercises?.length) {
+            setAvailableExercises(res.exercises);
+            setSelectedAddExerciseId(res.exercises[0].id);
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const handleSetChange = (exIdx: number, setIdx: number, field: 'weight_kg' | 'reps' | 'rpe', value: number) => {
@@ -164,20 +224,25 @@ function SummaryContent() {
     setEditFormData({ ...editFormData, exercises: nextExercises });
   };
 
-  const handleRemoveSet = async (exIdx: number, setIdx: number) => {
-    if (!editFormData || !editingSession) return;
+  const handleRemoveSet = (exIdx: number, setIdx: number) => {
+    if (!editFormData) return;
     const targetSet = editFormData.exercises[exIdx].sets[setIdx];
-    if (targetSet.id && !targetSet.is_new) {
-      try {
-        await api.deleteSet(targetSet.id);
-      } catch (err) {
-        console.warn('Set deletion error:', err);
-      }
+    const nextDeletedSetIds = [...(editFormData.deleted_set_ids || [])];
+    if (targetSet.id && !targetSet.is_new && !nextDeletedSetIds.includes(targetSet.id)) {
+      nextDeletedSetIds.push(targetSet.id);
     }
     const nextExercises = [...editFormData.exercises];
-    nextExercises[exIdx].sets.splice(setIdx, 1);
-    nextExercises[exIdx].sets = nextExercises[exIdx].sets.map((s, i) => ({ ...s, set_number: i + 1 }));
-    setEditFormData({ ...editFormData, exercises: nextExercises });
+    nextExercises[exIdx] = {
+      ...nextExercises[exIdx],
+      sets: nextExercises[exIdx].sets
+        .filter((_, idx) => idx !== setIdx)
+        .map((s, i) => ({ ...s, set_number: i + 1 })),
+    };
+    setEditFormData({
+      ...editFormData,
+      exercises: nextExercises,
+      deleted_set_ids: nextDeletedSetIds,
+    });
   };
 
   const handleAddSetToExercise = (exIdx: number) => {
@@ -195,19 +260,22 @@ function SummaryContent() {
     setEditFormData({ ...editFormData, exercises: nextExercises });
   };
 
-  const handleRemoveExercise = async (exIdx: number) => {
-    if (!editFormData || !editingSession) return;
+  const handleRemoveExercise = (exIdx: number) => {
+    if (!editFormData) return;
     const targetExercise = editFormData.exercises[exIdx];
-    if (targetExercise.exercise_id) {
-      try {
-        await api.deleteSessionExercise(editingSession.id, targetExercise.exercise_id);
-      } catch (err) {
-        console.warn('Exercise deletion error:', err);
-      }
+    const nextDeletedExIds = [...(editFormData.deleted_exercise_ids || [])];
+    if (
+      targetExercise.exercise_id &&
+      !nextDeletedExIds.includes(targetExercise.exercise_id)
+    ) {
+      nextDeletedExIds.push(targetExercise.exercise_id);
     }
-    const nextExercises = [...editFormData.exercises];
-    nextExercises.splice(exIdx, 1);
-    setEditFormData({ ...editFormData, exercises: nextExercises });
+    const nextExercises = editFormData.exercises.filter((_, idx) => idx !== exIdx);
+    setEditFormData({
+      ...editFormData,
+      exercises: nextExercises,
+      deleted_exercise_ids: nextDeletedExIds,
+    });
   };
 
   const handleAddMissedExercise = () => {
@@ -233,42 +301,37 @@ function SummaryContent() {
     setIsSavingEdit(true);
     try {
       const sessionId = editingSession.id;
-      await api.updateSession(sessionId, {
+      const flatSets = editFormData.exercises.flatMap((ex) =>
+        ex.sets.map((st) => ({
+          id: st.is_new ? undefined : st.id,
+          exercise_id: ex.exercise_id,
+          set_number: st.set_number,
+          weight_kg: st.weight_kg,
+          reps: st.reps,
+          rpe: st.rpe,
+        }))
+      );
+
+      const recalcData = await api.updateSessionFull(sessionId, {
         split_name: editFormData.split_name,
         duration_minutes: editFormData.duration_minutes,
         energy_score: editFormData.energy_score,
+        sets: flatSets,
+        deleted_set_ids: editFormData.deleted_set_ids || [],
+        deleted_exercise_ids: editFormData.deleted_exercise_ids || [],
       });
 
-      for (const ex of editFormData.exercises) {
-        for (const st of ex.sets) {
-          if (st.is_new) {
-            await api.addSetToSession(sessionId, {
-              exercise_id: ex.exercise_id,
-              set_number: st.set_number,
-              weight_kg: st.weight_kg,
-              reps: st.reps,
-              rpe: st.rpe,
-            });
-          } else if (st.id) {
-            await api.updateSet(st.id, {
-              weight_kg: st.weight_kg,
-              reps: st.reps,
-              rpe: st.rpe,
-              set_number: st.set_number,
-            });
-          }
-        }
-      }
-
-      const recalcData = await api.recalculateSession(sessionId);
       if (summary?.session_id === sessionId || pastSessions[0]?.id === sessionId) {
         setSummary(recalcData);
+        if (user?.id) {
+          setCachedSummary(user.id, recalcData);
+        }
       }
 
       showToast('Workout changes saved and progression recalculated!');
       setEditingSession(null);
       setEditFormData(null);
-      fetchSessions();
+      void fetchSessions({ silent: true, includeRecap: false });
     } catch (err) {
       console.error('Failed to save workout updates:', err);
       showToast('Error saving changes. Please retry.');
@@ -327,10 +390,7 @@ function SummaryContent() {
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'history'}
-                onClick={() => {
-                  setActiveTab('history');
-                  fetchSessions();
-                }}
+                onClick={() => setActiveTab('history')}
                 className={`min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change ${
                   activeTab === 'history'
                     ? 'bg-secondary-container text-on-secondary-container'
@@ -399,7 +459,10 @@ function SummaryContent() {
               <HistoryTimeline
                 sessions={pastSessions}
                 isLoading={isLoadingHistory}
-                onRefresh={fetchSessions}
+                hasMore={hasMoreSessions}
+                isLoadingMore={isLoadingMore}
+                onLoadMore={handleLoadMoreSessions}
+                onRefresh={() => void fetchSessions({ includeRecap: true })}
                 onEdit={handleOpenEdit}
                 onDelete={setSessionToDelete}
                 formatDate={formatDate}

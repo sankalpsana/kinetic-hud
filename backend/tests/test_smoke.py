@@ -1436,6 +1436,203 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertEqual(upserted[0]["last_weight_kg"], 55.0)
         self.assertEqual(deleted_eq, ["src-ex"])
 
+    def test_sessions_pagination_slim_payload_and_live_recap_snapshot(self):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+        from services.progression import build_summary_snapshot, hydrate_recap_from_snapshot
+
+        now_dt = datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc)
+        snapshot = build_summary_snapshot(
+            progression_verdicts=[],
+            volume_delta_kg=120.5,
+            completed_sets=6,
+            total_volume_kg=2400.0,
+            muscle_set_counts={"Quadriceps": 6},
+        )
+        self.assertNotIn("recovery_statuses", snapshot)
+
+        recap_0h = hydrate_recap_from_snapshot(
+            {
+                "id": "s-now",
+                "split_name": "Legs A",
+                "split_type": "LEGS_A",
+                "duration_minutes": 50,
+                "total_volume_kg": 2400.0,
+                "created_at": now_dt.isoformat(),
+            },
+            snapshot,
+            now=now_dt,
+        )
+        recap_36h = hydrate_recap_from_snapshot(
+            {
+                "id": "s-old",
+                "split_name": "Legs A",
+                "split_type": "LEGS_A",
+                "duration_minutes": 50,
+                "total_volume_kg": 2400.0,
+                "created_at": (now_dt - timedelta(hours=36)).isoformat(),
+            },
+            snapshot,
+            now=now_dt,
+        )
+        self.assertIsNotNone(recap_0h)
+        self.assertIsNotNone(recap_36h)
+        q_0 = next(r for r in recap_0h["recovery_statuses"] if r["muscle_group"] == "Quadriceps")
+        q_36 = next(r for r in recap_36h["recovery_statuses"] if r["muscle_group"] == "Quadriceps")
+        self.assertGreater(q_36["recovery_percent"], q_0["recovery_percent"])
+
+        # Mock 11 sessions returned (limit + 1) to verify has_more=True and slim payload
+        rows_11 = [
+            {
+                "id": f"sess-{i}",
+                "user_id": "u1",
+                "split_name": f"Pull {i}",
+                "split_type": "PULL_A",
+                "duration_minutes": 45,
+                "energy_score": 4,
+                "soreness_flags": [],
+                "total_volume_kg": 2000.0,
+                "coach_rationale": "Solid session",
+                "created_at": (now_dt - timedelta(hours=i * 24)).isoformat(),
+                "updated_at": (now_dt - timedelta(hours=i * 24)).isoformat(),
+                "set_logs": [
+                    {
+                        "id": f"st-{i}",
+                        "exercise_id": "ex-1",
+                        "set_number": 1,
+                        "weight_kg": 50.0,
+                        "reps": 10,
+                        "rpe": 8.0,
+                        "created_at": (now_dt - timedelta(hours=i * 24)).isoformat(),
+                        "exercises": {
+                            "id": "ex-1",
+                            "canonical_name": "Lat Pulldown",
+                            "primary_muscle": "Lats",
+                            "stability_tier": "S",
+                            "resistance_profile": "lengthened",
+                        },
+                    }
+                ],
+            }
+            for i in range(11)
+        ]
+
+        update_calls = []
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "workout_sessions":
+                tbl.select.return_value.eq.return_value.order.return_value.range.return_value.execute.return_value.data = rows_11
+                tbl.select.return_value.eq.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = {
+                    **rows_11[0],
+                    "summary_snapshot": snapshot,
+                }
+                tbl.update.side_effect = lambda payload: update_calls.append(payload) or MagicMock()
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="u1", email="u1@example.com", role="athlete"
+        )
+        client = TestClient(web_app)
+        with patch("routers.sessions.get_supabase", return_value=mock_sb):
+            resp = client.get("/api/sessions?include_recap=1")
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(len(body["sessions"]), 10)
+        self.assertTrue(body["has_more"])
+        self.assertNotIn("raw_plan_text", body["sessions"][0])
+        self.assertNotIn("gif_url", body["sessions"][0]["exercises"][0])
+        self.assertIsNotNone(body["latest_recap"])
+        self.assertEqual(body["latest_recap"]["completed_sets"], 6)
+        self.assertEqual(len(update_calls), 0)
+
+    def test_update_session_full_batches_and_blocks_foreign_set_ids(self):
+        from unittest.mock import patch
+
+        ex1 = "11111111-1111-1111-1111-111111111111"
+        ex2 = "22222222-2222-2222-2222-222222222222"
+        inserted_sets = []
+        updated_sets = []
+        deleted_calls = []
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "workout_sessions":
+                tbl.select.return_value.eq.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = {
+                    "id": "s1",
+                    "user_id": "u1",
+                    "split_name": "Push A",
+                    "split_type": "PUSH_A",
+                    "duration_minutes": 45,
+                    "created_at": "2026-12-21T08:00:00+00:00",
+                }
+                tbl.update.return_value.eq.return_value.eq.return_value.execute.return_value.data = [{}]
+            elif name == "set_logs":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = [
+                    {"id": "set-existing", "exercise_id": ex1},
+                    {"id": "set-del", "exercise_id": ex1},
+                ]
+                tbl.select.return_value.eq.return_value.order.return_value.execute.return_value.data = [
+                    {"id": "set-existing", "exercise_id": ex1, "set_number": 1, "weight_kg": 62.5, "reps": 10, "rpe": 8.5},
+                    {"id": "set-new", "exercise_id": ex2, "set_number": 1, "weight_kg": 30.0, "reps": 12, "rpe": 8.0},
+                ]
+                tbl.insert.side_effect = lambda rows: inserted_sets.extend(rows) or MagicMock()
+                tbl.update.side_effect = lambda payload: updated_sets.append(payload) or MagicMock()
+                def cap_del():
+                    d = MagicMock()
+                    d.eq.return_value.in_.side_effect = lambda col, vals: deleted_calls.append((col, vals)) or MagicMock()
+                    d.eq.return_value.eq.side_effect = lambda col, val: deleted_calls.append((col, val)) or MagicMock()
+                    return d
+                tbl.delete.side_effect = cap_del
+            elif name == "exercises":
+                tbl.select.return_value.in_.return_value.execute.return_value.data = [
+                    {"id": ex1, "canonical_name": "Bench Press", "primary_muscle": "Chest"},
+                    {"id": ex2, "canonical_name": "Cable Fly", "primary_muscle": "Chest"},
+                ]
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="u1", email="u1@example.com", role="athlete"
+        )
+        client = TestClient(web_app)
+
+        # Foreign set ID must be rejected
+        with patch("routers.sessions.get_supabase", return_value=mock_sb):
+            bad_resp = client.put(
+                "/api/sessions/s1/full",
+                json={"deleted_set_ids": ["foreign-set-id"], "sets": []},
+            )
+        self.assertEqual(bad_resp.status_code, 404)
+
+        # Valid batch update calls recompute_user_exercise_weights exactly once
+        with patch("routers.sessions.get_supabase", return_value=mock_sb), patch(
+            "routers.sessions.recompute_user_exercise_weights"
+        ) as mock_recomp, patch(
+            "routers.sessions.compute_split_volume_delta", return_value=50.0
+        ):
+            ok_resp = client.put(
+                "/api/sessions/s1/full",
+                json={
+                    "split_name": "Push Day A+",
+                    "duration_minutes": 52,
+                    "deleted_set_ids": ["set-del"],
+                    "sets": [
+                        {"id": "set-existing", "exercise_id": ex1, "set_number": 1, "weight_kg": 62.5, "reps": 10, "rpe": 8.5},
+                        {"exercise_id": ex2, "set_number": 1, "weight_kg": 30.0, "reps": 12, "rpe": 8.0},
+                    ],
+                },
+            )
+        self.assertEqual(ok_resp.status_code, 200)
+        self.assertEqual(len(inserted_sets), 1)
+        self.assertEqual(len(updated_sets), 1)
+        self.assertEqual(deleted_calls, [("id", ["set-del"])])
+        self.assertEqual(mock_recomp.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

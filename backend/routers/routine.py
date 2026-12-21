@@ -20,7 +20,8 @@ from services.coach_ai import generate_personalized_routine
 from services.coach_memory import update_coach_memory_on_log
 from services.plan_translator import resolve_single_exercise, translate_raw_plan
 from services.progression import (
-    audit_session_sets,
+    audit_session_sets_with_counts,
+    build_summary_snapshot,
     compute_split_volume_delta,
     recompute_user_exercise_weights,
 )
@@ -211,7 +212,7 @@ def log_routine(
     if set_records:
         supabase.table("set_logs").insert(set_records).execute()
 
-    verdicts, recovery_statuses, volume_kg, hard_sets = audit_session_sets(
+    verdicts, recovery_statuses, volume_kg, hard_sets, muscle_set_counts = audit_session_sets_with_counts(
         supabase=supabase,
         user_id=user.user_id,
         session_id=session_id,
@@ -239,6 +240,20 @@ def log_routine(
         current_session_id=session_id,
         current_volume_kg=volume_kg,
     )
+
+    snapshot = build_summary_snapshot(
+        progression_verdicts=verdicts,
+        volume_delta_kg=volume_delta,
+        completed_sets=hard_sets,
+        total_volume_kg=volume_kg,
+        muscle_set_counts=muscle_set_counts,
+    )
+    try:
+        supabase.table("workout_sessions").update(
+            {"summary_snapshot": snapshot}
+        ).eq("id", session_id).eq("user_id", user.user_id).execute()
+    except Exception as exc:
+        print(f"summary_snapshot persist note ({session_id}): {exc}")
 
     return RoutineLogResponse(
         session_id=session_id,

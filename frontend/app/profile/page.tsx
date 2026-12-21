@@ -10,6 +10,7 @@ import BodyCompProgressChart from '@/components/profile/BodyCompProgressChart';
 import { api } from '@/lib/api';
 import { useSupabaseAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
+import { clearSummaryCache } from '@/lib/summaryCache';
 import type { BodyScan, UserProfile } from '@/types/workout';
 
 const GOAL_LABELS: Record<string, string> = {
@@ -155,6 +156,12 @@ export default function ProfilePage() {
   };
 
   const handleSignOut = async () => {
+    clearSummaryCache(user?.id);
+    try {
+      sessionStorage.removeItem('custom_plan_translate');
+    } catch {
+      // Ignore storage errors
+    }
     await supabase.auth.signOut();
     router.replace('/login');
   };

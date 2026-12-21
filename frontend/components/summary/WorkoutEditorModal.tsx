@@ -7,6 +7,8 @@ export interface EditFormState {
   duration_minutes: number;
   energy_score: number;
   exercises: SessionExercise[];
+  deleted_set_ids?: string[];
+  deleted_exercise_ids?: string[];
 }
 
 interface WorkoutEditorModalProps {
