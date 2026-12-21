@@ -23,23 +23,31 @@ web_app = FastAPI(
 
 _allowed_origins_env = os.environ.get("ALLOWED_ORIGINS", "").strip()
 _allowed_origins = (
-    [o.strip() for o in _allowed_origins_env.split(",") if o.strip()]
+    [o.strip() for o in _allowed_origins_env.split(",") if o.strip() and o.strip() != "*"]
     if _allowed_origins_env
-    else ["*"]
+    else ["http://localhost:3000", "http://127.0.0.1:3000"]
 )
+_allowed_origin_regex = None if _allowed_origins_env else r"^https://[a-z0-9-]+\.vercel\.app$"
 
 web_app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
+    allow_origin_regex=_allowed_origin_regex,
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Proxy-Secret"],
     max_age=86400,
 )
 
 
 @web_app.middleware("http")
-async def clear_request_gemini_key_middleware(request: Request, call_next):
+async def security_and_gemini_key_middleware(request: Request, call_next):
+    expected_proxy_secret = os.environ.get("MODAL_PROXY_SECRET", "").strip()
+    if expected_proxy_secret and request.url.path != "/api/health" and request.method != "OPTIONS":
+        supplied = request.headers.get("x-proxy-secret", "")
+        if supplied != expected_proxy_secret:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=403, content={"detail": "Forbidden"})
     reset_request_gemini_key()
     try:
         return await call_next(request)

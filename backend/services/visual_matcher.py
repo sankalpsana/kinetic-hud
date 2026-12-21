@@ -160,6 +160,10 @@ def find_top_candidate_gifs(
 
 async def _fetch_gif_first_frame_jpeg(client: httpx.AsyncClient, url: str) -> bytes | None:
     """Download GIF and convert frame 0 to compact JPEG bytes for Gemini Vision scoring."""
+    from services.security import is_allowed_fetch_url
+
+    if not is_allowed_fetch_url(url):
+        return None
     try:
         resp = await client.get(url, timeout=3.5)
         if resp.status_code != 200 or not resp.content:
@@ -226,7 +230,7 @@ async def score_gifs_with_gemini_vision(
     if len(candidates) == 1 or not has_gemini_key():
         return candidates
 
-    async with httpx.AsyncClient(follow_redirects=True) as http_client:
+    async with httpx.AsyncClient(follow_redirects=False) as http_client:
         frames = await asyncio.gather(
             *[_fetch_gif_first_frame_jpeg(http_client, c["gif_url"]) for c in candidates]
         )

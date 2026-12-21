@@ -25,6 +25,7 @@ from services.progression import (
     compute_split_volume_delta,
     recompute_user_exercise_weights,
 )
+from services.security import check_ai_rate_limit, sanitize_text
 
 router = APIRouter(tags=["routine"])
 
@@ -70,6 +71,13 @@ async def generate_routine(
 ):
     """Personalized Gemini Coach workout generator scoped to the authenticated user."""
     supabase = get_supabase()
+    check_ai_rate_limit(
+        user_id=user.user_id,
+        scope="routine_generate",
+        per_minute=15,
+        per_day=120,
+        supabase=supabase,
+    )
     return await generate_personalized_routine(supabase=supabase, user_id=user.user_id, req=req)
 
 
@@ -80,6 +88,13 @@ async def translate_routine(
 ):
     """Parse pasted workout plan text and translate via Match-or-Create into visual workout cards."""
     supabase = get_supabase()
+    check_ai_rate_limit(
+        user_id=user.user_id,
+        scope="routine_translate",
+        per_minute=15,
+        per_day=120,
+        supabase=supabase,
+    )
     return await translate_raw_plan(
         supabase=supabase,
         user_id=user.user_id,
@@ -102,6 +117,13 @@ async def match_exercise(
         raise HTTPException(status_code=400, detail="Query is required")
 
     supabase = get_supabase()
+    check_ai_rate_limit(
+        user_id=user.user_id,
+        scope="routine_match",
+        per_minute=30,
+        per_day=240,
+        supabase=supabase,
+    )
     matched_row, source = await resolve_single_exercise(
         supabase=supabase,
         query=clean_query,
@@ -274,19 +296,49 @@ def flag_exercise_gif(
     req: FlagExerciseRequest | None = None,
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    """Allow an athlete to report a mismatched GIF for reviewer inspection."""
+    """Record a per-user mismatched GIF report; only auto-flag unverified exercises."""
     supabase = get_supabase()
-    res = (
+    existing_res = (
         supabase.table("exercises")
-        .update({"verification_status": "flagged"})
+        .select("id, verification_status")
         .eq("id", exercise_id)
+        .maybe_single()
         .execute()
     )
-    if not res.data:
+    if not existing_res or not existing_res.data:
         raise HTTPException(status_code=404, detail="Exercise not found")
+
+    current_status = str(existing_res.data.get("verification_status") or "verified")
+    clean_reason = sanitize_text(req.reason if req else None, max_length=300) or "Visual GIF does not match exercise movement"
+
+    # Best-effort per-user flag report (never allow a single athlete to un-verify a verified global exercise)
+    try:
+        supabase.table("exercise_flags").upsert(
+            {
+                "exercise_id": exercise_id,
+                "user_id": user.user_id,
+                "reason": clean_reason,
+            },
+            on_conflict="exercise_id,user_id",
+        ).execute()
+    except Exception as exc:
+        print(f"exercise_flags record note ({exercise_id}): {exc}")
+
+    next_status = current_status
+    if current_status == "auto_unverified":
+        upd = (
+            supabase.table("exercises")
+            .update({"verification_status": "flagged"})
+            .eq("id", exercise_id)
+            .execute()
+        )
+        if upd.data:
+            next_status = "flagged"
+
     return {
         "success": True,
         "exercise_id": exercise_id,
-        "verification_status": "flagged",
-        "reason": req.reason if req else None,
+        "verification_status": next_status,
+        "report_recorded": True,
+        "reason": clean_reason,
     }

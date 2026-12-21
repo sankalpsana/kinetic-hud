@@ -16,6 +16,7 @@ from config import get_supabase, get_supabase_url, set_request_gemini_key
 from services.crypto import decrypt_secret, has_encryption_secret
 
 _CACHE_TTL_SECONDS = 60.0
+_ROLE_CACHE_TTL_SECONDS = 15.0
 _cache_lock = threading.Lock()
 _token_cache: Dict[str, Tuple[float, str, str]] = {}  # token_hash -> (expires_at, user_id, email)
 _role_cache: Dict[str, Tuple[float, str]] = {}  # user_id -> (expires_at, role)
@@ -66,7 +67,8 @@ def _verify_token_locally(token: str) -> Optional[Tuple[str, str]]:
         header = jwt.get_unverified_header(token)
         alg = str(header.get("alg") or "")
     except jwt.PyJWTError as exc:
-        raise HTTPException(status_code=401, detail=f"Malformed JWT: {exc}") from exc
+        print(f"Malformed JWT error: {exc}")
+        raise HTTPException(status_code=401, detail="Invalid authentication token") from exc
 
     jwt_secret = os.environ.get("SUPABASE_JWT_SECRET", "").strip()
     if alg.startswith("HS") and jwt_secret:
@@ -75,14 +77,15 @@ def _verify_token_locally(token: str) -> Optional[Tuple[str, str]]:
                 token,
                 jwt_secret,
                 algorithms=[alg],
-                options={"verify_aud": False},
+                audience="authenticated",
             )
             sub = str(claims.get("sub") or "")
             if not sub:
-                raise HTTPException(status_code=401, detail="JWT missing subject")
+                raise HTTPException(status_code=401, detail="Invalid authentication token")
             return sub, str(claims.get("email") or "")
         except jwt.PyJWTError as exc:
-            raise HTTPException(status_code=401, detail=f"Token verification failed: {exc}") from exc
+            print(f"HS JWT verification failed: {exc}")
+            raise HTTPException(status_code=401, detail="Invalid or expired token") from exc
 
     if alg.startswith(("ES", "RS", "PS")):
         try:
@@ -93,14 +96,15 @@ def _verify_token_locally(token: str) -> Optional[Tuple[str, str]]:
                 token,
                 signing_key.key,
                 algorithms=[alg],
-                options={"verify_aud": False},
+                audience="authenticated",
             )
             sub = str(claims.get("sub") or "")
             if not sub:
-                raise HTTPException(status_code=401, detail="JWT missing subject")
+                raise HTTPException(status_code=401, detail="Invalid authentication token")
             return sub, str(claims.get("email") or "")
         except jwt.InvalidTokenError as exc:
-            raise HTTPException(status_code=401, detail=f"Token verification failed: {exc}") from exc
+            print(f"Asymmetric JWT verification failed: {exc}")
+            raise HTTPException(status_code=401, detail="Invalid or expired token") from exc
         except Exception:
             # Transient JWKS network/fetch miss falls back to cached/Supabase verification
             return None
@@ -128,7 +132,8 @@ def _verify_token(token: str) -> Tuple[str, str]:
     try:
         user_resp = supabase.auth.get_user(token)
     except Exception as exc:
-        raise HTTPException(status_code=401, detail=f"Token verification failed: {exc}") from exc
+        print(f"Supabase auth verification failed: {exc}")
+        raise HTTPException(status_code=401, detail="Invalid or expired token") from exc
 
     user = getattr(user_resp, "user", None)
     if not user or not getattr(user, "id", None):
@@ -175,7 +180,7 @@ def _resolve_user_role(user_id: str, email: str) -> str:
     with _cache_lock:
         if len(_role_cache) > 1024:
             _role_cache.clear()
-        _role_cache[user_id] = (now + _CACHE_TTL_SECONDS, role)
+        _role_cache[user_id] = (now + _ROLE_CACHE_TTL_SECONDS, role)
     return role
 
 

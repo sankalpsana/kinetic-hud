@@ -64,10 +64,7 @@ export default function LoginPage() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Authentication failed';
       if (msg.toLowerCase().includes('rate limit')) {
-        setErrorMsg(
-          'Email rate limit exceeded on Supabase built-in SMTP (2–4 emails/hr). ' +
-            'For instant testing, turn OFF "Confirm email" in Supabase Dashboard -> Authentication -> Providers -> Email (or use an already-confirmed account on Sign in).'
-        );
+        setErrorMsg('Too many attempts right now. Please wait a few minutes and try again.');
       } else {
         setErrorMsg(msg);
       }
@@ -197,7 +194,7 @@ export default function LoginPage() {
                 id="password"
                 type={showPassword ? 'text' : 'password'}
                 required
-                minLength={6}
+                minLength={mode === 'signup' ? 8 : 6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"

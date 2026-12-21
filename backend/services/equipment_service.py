@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from supabase import Client
 
+from services.security import is_safe_media_url
+
 VALID_EQUIPMENT_CATEGORIES = {"free_weights", "cables", "machines", "accessories"}
 
 STARTER_EQUIPMENT_CATALOG: List[Dict[str, Any]] = [
@@ -179,12 +181,14 @@ def ensure_catalog_entry(
     except Exception:
         existing_row = None
 
+    safe_image_url = image_url if is_safe_media_url(image_url, allow_relative=True) else None
+
     if existing_row:
         updates: Dict[str, Any] = {}
         if display_name and not existing_row.get("display_name"):
             updates["display_name"] = display_name[:100]
-        if image_url and not existing_row.get("image_url"):
-            updates["image_url"] = image_url
+        if safe_image_url and not existing_row.get("image_url"):
+            updates["image_url"] = safe_image_url
         if resistance_curve and not existing_row.get("resistance_curve"):
             updates["resistance_curve"] = resistance_curve[:100]
         if common_gym_brands and not existing_row.get("common_gym_brands"):
@@ -209,7 +213,7 @@ def ensure_catalog_entry(
         "equipment_tag": tag,
         "category": sanitize_category(category),
         "display_name": (display_name or tag.replace("_", " ").title())[:100],
-        "image_url": image_url,
+        "image_url": safe_image_url,
         "resistance_curve": resistance_curve[:100] if resistance_curve else None,
         "common_gym_brands": common_gym_brands[:100] if common_gym_brands else None,
         "fallback_recommendation": (
@@ -358,6 +362,11 @@ def get_merged_user_equipment(supabase: Client, user_id: str) -> List[Dict[str, 
         if not tag:
             continue
         user_sel = sel_map.get(tag)
+        ver_status = str(cat.get("verification_status") or "verified").lower()
+        creator_id = str(cat.get("created_by") or "")
+        # Prevent unverified custom equipment created by other athletes from leaking globally.
+        if ver_status != "verified" and creator_id and creator_id != user_id and user_sel is None:
+            continue
         merged.append(
             {
                 "user_id": user_id,

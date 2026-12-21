@@ -160,9 +160,18 @@ export default function ProfilePage() {
     clearSummaryCache(user?.id);
     invalidateCachedReadiness(user?.id);
     try {
+      sessionStorage.removeItem('last_workout_summary');
       sessionStorage.removeItem('custom_plan_translate');
     } catch {
       // Ignore storage errors
+    }
+    try {
+      if (typeof window !== 'undefined' && 'caches' in window) {
+        const cacheKeys = await caches.keys();
+        await Promise.all(cacheKeys.map((key) => caches.delete(key)));
+      }
+    } catch {
+      // Ignore cache cleanup errors
     }
     await supabase.auth.signOut();
     router.replace('/login');

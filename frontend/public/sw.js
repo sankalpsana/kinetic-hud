@@ -1,16 +1,11 @@
-const CACHE_NAME = 'kinetic-hud-cache-v2';
+const CACHE_NAME = 'kinetic-hud-cache-v3';
 const PRECACHE_URLS = [
-  '/',
-  '/readiness',
-  '/workout',
-  '/equipment',
-  '/summary',
   '/manifest.json',
   '/logo.png',
   '/icon-192.png',
   '/icon-512.png',
   '/icon-maskable-512.png',
-  '/apple-touch-icon.png'
+  '/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -38,20 +33,30 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Network first with cache fallback
-  if (event.request.method === 'GET') {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            const responseToCache = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseToCache);
-            });
-          }
-          return response;
-        })
-        .catch(() => caches.match(event.request))
-    );
+  if (event.request.method !== 'GET') return;
+
+  const url = new URL(event.request.url);
+  // Never cache API responses, authenticated requests, cross-origin responses, or HTML navigations.
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
+    event.request.headers.has('authorization') ||
+    event.request.mode === 'navigate'
+  ) {
+    return;
   }
+
+  event.respondWith(
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const responseToCache = response.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(event.request, responseToCache);
+          });
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request))
+  );
 });

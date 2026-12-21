@@ -36,10 +36,8 @@ export default function AdminVerifyPage() {
 
   const loadQueue = useCallback(async () => {
     try {
-      const [queueRes, exRes] = await Promise.all([
-        api.getReviewQueue(statusFilter),
-        api.listExercises(),
-      ]);
+      const queueRes = await api.getReviewQueue(statusFilter);
+      const exRes = await api.listExercises();
       const items = queueRes.exercises || [];
       setQueue(items);
       setAllExercises(exRes.exercises || []);

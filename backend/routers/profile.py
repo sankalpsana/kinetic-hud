@@ -105,9 +105,10 @@ def save_personal_gemini_key(
             config={"max_output_tokens": 8},
         )
     except Exception as exc:
+        print(f"Gemini API key validation failed for {user.user_id}: {exc}")
         raise HTTPException(
             status_code=400,
-            detail=f"Gemini API key validation failed: {exc}",
+            detail="Gemini API key validation failed. Please verify the key and try again.",
         ) from exc
 
     encrypted = encrypt_secret(clean_key)
@@ -204,6 +205,15 @@ async def scan_body_composition_photo(
     user: AuthenticatedUser = Depends(get_current_ai_user),
 ):
     """Parse an uploaded ACCUNIQ / InBody / DEXA report photo into structured draft metrics."""
+    from services.security import check_ai_rate_limit
+
+    check_ai_rate_limit(
+        user_id=user.user_id,
+        scope="scan_body_comp",
+        per_minute=10,
+        per_day=50,
+        supabase=get_supabase(),
+    )
     extracted = await parse_body_comp_photo(
         image_base64=req.image_base64,
         mime_type=req.mime_type,

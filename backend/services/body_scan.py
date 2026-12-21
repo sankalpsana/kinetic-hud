@@ -110,15 +110,22 @@ async def parse_body_comp_photo(image_base64: str, mime_type: str = "image/jpeg"
         raise HTTPException(status_code=400, detail="Image exceeds 8MB limit")
 
     # Normalize EXIF orientation & compress to clean JPEG bytes
+    allowed_formats = {"JPEG", "PNG", "WEBP", "HEIC", "HEIF"}
+    Image.MAX_IMAGE_PIXELS = 25_000_000
     try:
         img = Image.open(io.BytesIO(raw_bytes))
+        if (img.format or "").upper() not in allowed_formats:
+            raise HTTPException(status_code=400, detail="Unsupported image format")
         img = ImageOps.exif_transpose(img).convert("RGB")
         img.thumbnail((1600, 1600))
         out = io.BytesIO()
         img.save(out, format="JPEG", quality=88)
         jpeg_bytes = out.getvalue()
+    except HTTPException:
+        raise
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Could not read image file: {exc}") from exc
+        print(f"Body scan image decode error: {exc}")
+        raise HTTPException(status_code=400, detail="Could not read image file") from exc
 
     prompt = """You are reading a body-composition printout or DEXA/InBody/ACCUNIQ/Tanita scan report photo.
 Note: The thermal slip or report may be rotated sideways (90 degrees). Read all labels and numbers carefully.

@@ -1,23 +1,44 @@
 """Schemas for routine generation, plan translation, matching, and logging."""
 
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from services.security import sanitize_text
 
 
 class RoutineGenerateRequest(BaseModel):
-    split_name: Optional[str] = None
-    split_type: Optional[str] = None
+    split_name: Optional[str] = Field(default=None, max_length=100)
+    split_type: Optional[str] = Field(default=None, max_length=32)
     time_minutes: int = Field(default=45, ge=15, le=120)
     energy_score: int = Field(default=4, ge=1, le=5)
-    soreness_flags: List[str] = Field(default_factory=list)
-    soreness_text: Optional[str] = ""
+    soreness_flags: List[str] = Field(default_factory=list, max_length=20)
+    soreness_text: Optional[str] = Field(default="", max_length=500)
+
+    @field_validator("split_name", "soreness_text")
+    @classmethod
+    def clean_single_line(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return sanitize_text(v, max_length=500)
 
 
 class RoutineTranslateRequest(BaseModel):
-    plan_text: str = Field(min_length=3)
+    plan_text: str = Field(min_length=3, max_length=6000)
     time_minutes: Optional[int] = Field(default=60, ge=15, le=180)
     energy_score: Optional[int] = Field(default=4, ge=1, le=5)
-    soreness_text: Optional[str] = ""
+    soreness_text: Optional[str] = Field(default="", max_length=500)
+
+    @field_validator("plan_text")
+    @classmethod
+    def clean_plan(cls, v: str) -> str:
+        return sanitize_text(v, max_length=6000, multiline=True)
+
+    @field_validator("soreness_text")
+    @classmethod
+    def clean_soreness(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return sanitize_text(v, max_length=500)
 
 
 class PrescribedExercise(BaseModel):
@@ -63,8 +84,13 @@ class RoutineGenerateResponse(BaseModel):
 
 
 class MediatorMatchRequest(BaseModel):
-    query: str
+    query: str = Field(..., min_length=1, max_length=120)
     allow_create: bool = True
+
+    @field_validator("query")
+    @classmethod
+    def clean_query(cls, v: str) -> str:
+        return sanitize_text(v, max_length=120)
 
 
 class MediatorMatchResponse(BaseModel):
@@ -78,30 +104,30 @@ class MediatorMatchResponse(BaseModel):
 
 
 class SetLogItem(BaseModel):
-    exercise_id: str
-    set_number: int
-    weight_kg: float
-    reps: int
-    rpe: float = 8.0
+    exercise_id: str = Field(..., min_length=1, max_length=80)
+    set_number: int = Field(..., ge=1, le=100)
+    weight_kg: float = Field(..., ge=0, le=1000)
+    reps: int = Field(..., ge=0, le=500)
+    rpe: float = Field(default=8.0, ge=1.0, le=10.0)
 
 
 class SessionSwapItem(BaseModel):
-    from_name: str
-    to_name: str
-    swapped_at: Optional[str] = None
+    from_name: str = Field(..., max_length=120)
+    to_name: str = Field(..., max_length=120)
+    swapped_at: Optional[str] = Field(default=None, max_length=64)
 
 
 class RoutineLogRequest(BaseModel):
-    split_type: Optional[str] = "PULL_A"
-    split_name: str = "Pull Day A"
-    duration_minutes: int = 44
-    energy_score: int = 4
-    soreness_flags: List[str] = Field(default_factory=list)
-    coach_rationale: Optional[str] = None
-    raw_plan_text: Optional[str] = None
-    session_notes: Optional[str] = ""
-    swaps: List[SessionSwapItem] = Field(default_factory=list)
-    sets: List[SetLogItem]
+    split_type: Optional[str] = Field(default="PULL_A", max_length=32)
+    split_name: str = Field(default="Pull Day A", max_length=100)
+    duration_minutes: int = Field(default=44, ge=1, le=600)
+    energy_score: int = Field(default=4, ge=1, le=5)
+    soreness_flags: List[str] = Field(default_factory=list, max_length=20)
+    coach_rationale: Optional[str] = Field(default=None, max_length=2000)
+    raw_plan_text: Optional[str] = Field(default=None, max_length=6000)
+    session_notes: Optional[str] = Field(default="", max_length=400)
+    swaps: List[SessionSwapItem] = Field(default_factory=list, max_length=30)
+    sets: List[SetLogItem] = Field(..., max_length=300)
 
 
 class ProgressionVerdict(BaseModel):
@@ -130,4 +156,4 @@ class RoutineLogResponse(BaseModel):
 
 
 class FlagExerciseRequest(BaseModel):
-    reason: Optional[str] = "Visual GIF does not match exercise movement"
+    reason: Optional[str] = Field(default="Visual GIF does not match exercise movement", max_length=300)

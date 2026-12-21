@@ -1,7 +1,9 @@
 """Schemas for athlete biometrics, personal Gemini key vault, and body composition scan history."""
 
 from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from services.security import sanitize_text
 
 
 class UserProfileResponse(BaseModel):
@@ -54,7 +56,21 @@ class UserProfileUpdateRequest(BaseModel):
     training_goal: Optional[str] = Field(default=None, max_length=50)
     experience_level: Optional[str] = Field(default=None, max_length=30)
     weekly_days: Optional[int] = Field(default=None, ge=1, le=7)
-    extra_notes: Optional[str] = None
+    extra_notes: Optional[str] = Field(default=None, max_length=2000)
+
+    @field_validator("display_name")
+    @classmethod
+    def clean_display_name(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return sanitize_text(v, max_length=100)
+
+    @field_validator("extra_notes")
+    @classmethod
+    def clean_extra_notes(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return sanitize_text(v, max_length=2000, multiline=True)
     smm_kg: Optional[float] = Field(default=None, ge=5, le=150)
     fat_mass_kg: Optional[float] = Field(default=None, ge=1, le=250)
     bmi: Optional[float] = Field(default=None, ge=10, le=80)
@@ -103,5 +119,5 @@ class BodyScanCreateRequest(BaseModel):
 
 
 class BodyCompPhotoScanRequest(BaseModel):
-    image_base64: str = Field(..., min_length=32)
+    image_base64: str = Field(..., min_length=32, max_length=12_000_000)
     mime_type: str = Field(default="image/jpeg", max_length=50)
