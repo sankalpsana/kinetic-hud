@@ -14,7 +14,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Kinetic HUD — Adaptive Strength Coach",
+  title: "LyftAI — Adaptive Strength Coach",
   description: "Calm, high-contrast strength coaching and effortless set tracking",
   manifest: "/manifest.json",
   icons: {
@@ -30,7 +30,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Kinetic HUD",
+    title: "LyftAI",
   },
 };
 
@@ -40,8 +40,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark bg-[#0D1510]">
+    <html lang="en" translate="no" className="dark bg-[#0D1510]">
       <head>
+        <meta name="google" content="notranslate" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link

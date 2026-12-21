@@ -1,6 +1,6 @@
 {
-  "name": "Kinetic HUD - Adaptive Hypertrophy Engine",
-  "short_name": "Kinetic HUD",
+  "name": "LyftAI — Adaptive Strength Coach",
+  "short_name": "LyftAI",
   "description": "Industrial telemetry & real-time auto-regulation cockpit for strength athletes",
   "start_url": "/readiness",
   "display": "standalone",

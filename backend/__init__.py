@@ -1,1 +1,1 @@
-"""Kinetic HUD FastAPI backend package."""
+"""LyftAI FastAPI backend package."""

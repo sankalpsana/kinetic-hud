@@ -65,12 +65,12 @@ export default function HUDHeader({ title, backHref, onBack }: HUDHeaderProps) {
           ) : (
             <Link
               href="/readiness"
-              aria-label="Kinetic HUD Home"
+              aria-label="LyftAI Home"
               className="w-9 h-9 rounded-md overflow-hidden border border-outline-variant bg-surface-container-lowest shrink-0 active:scale-95 transition-transform duration-state-change"
             >
               <Image
                 src="/logo.png"
-                alt="Kinetic HUD Logo"
+                alt="LyftAI Logo"
                 width={36}
                 height={36}
                 className="w-full h-full object-cover"

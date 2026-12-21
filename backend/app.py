@@ -16,7 +16,7 @@ from config import GEMINI_MODEL, has_gemini_key, reset_request_gemini_key  # noq
 from routers import admin, equipment, profile, routine, sessions  # noqa: E402
 
 web_app = FastAPI(
-    title="Kinetic HUD Adaptive Hypertrophy API",
+    title="LyftAI Adaptive Hypertrophy API",
     description="Personalized Gemini Coach, Match-or-Create visual translator, and hypertrophy telemetry engine",
     version="5.0.0",
 )
@@ -59,7 +59,7 @@ async def security_and_gemini_key_middleware(request: Request, call_next):
 def health():
     return {
         "status": "online",
-        "system": "Kinetic HUD Cockpit API",
+        "system": "LyftAI API",
         "version": "5.0.0",
         "gemini_model": GEMINI_MODEL,
         "supabase_configured": bool(os.environ.get("SUPABASE_URL") and os.environ.get("SUPABASE_SERVICE_ROLE_KEY")),

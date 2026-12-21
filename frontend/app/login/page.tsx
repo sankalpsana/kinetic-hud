@@ -80,14 +80,14 @@ export default function LoginPage() {
         <div className="w-12 h-12 rounded-lg overflow-hidden border border-outline-variant bg-surface-container-lowest">
           <Image
             src="/logo.png"
-            alt="Kinetic HUD Crest"
+            alt="LyftAI Crest"
             width={48}
             height={48}
             className="w-full h-full object-cover"
             priority
           />
         </div>
-        <h1 className="font-display text-display-md-mobile text-on-surface">Kinetic HUD</h1>
+        <h1 className="font-display text-display-md-mobile text-on-surface">LyftAI</h1>
         <p className="font-body text-body-md text-on-surface-variant text-pretty">
           Simple, guided strength workouts tailored to your gym and joints.
         </p>

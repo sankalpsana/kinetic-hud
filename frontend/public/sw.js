@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kinetic-hud-cache-v3';
+const CACHE_NAME = 'kinetic-hud-cache-v4';
 const PRECACHE_URLS = [
   '/manifest.json',
   '/logo.png',
