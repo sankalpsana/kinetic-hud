@@ -38,9 +38,10 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 }
 
 const DIRECT_API_BASE = (process.env.NEXT_PUBLIC_MODAL_API_URL || '').replace(/\/+$/, '');
+let directApiDisabled = false;
 
 function resolveApiUrl(path: string): string {
-  if (DIRECT_API_BASE && path.startsWith('/api/')) {
+  if (DIRECT_API_BASE && !directApiDisabled && path.startsWith('/api/')) {
     return `${DIRECT_API_BASE}${path}`;
   }
   return path;
@@ -53,11 +54,25 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     ...(options.headers as Record<string, string> | undefined),
   };
 
-  const res = await fetch(resolveApiUrl(path), {
+  const fetchInit: RequestInit = {
     ...options,
     headers: mergedHeaders,
     cache: 'no-store',
-  });
+  };
+
+  const targetUrl = resolveApiUrl(path);
+  let res: Response;
+  try {
+    res = await fetch(targetUrl, fetchInit);
+  } catch (err) {
+    // If direct Modal URL fails (stale env var, CORS, or network block), fall back to same-origin proxy
+    if (targetUrl !== path) {
+      directApiDisabled = true;
+      res = await fetch(path, fetchInit);
+    } else {
+      throw err;
+    }
+  }
 
   if (!res.ok) {
     let errDetail = `Request failed (${res.status})`;
@@ -76,9 +91,22 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 export const api = {
   // Health warmup
   health: async () => {
+    const targetUrl = resolveApiUrl('/api/health');
     try {
-      return await fetch(resolveApiUrl('/api/health'), { cache: 'no-store' }).then((r) => r.json());
+      const res = await fetch(targetUrl, { cache: 'no-store' });
+      if (!res.ok) return null;
+      return await res.json();
     } catch {
+      if (targetUrl !== '/api/health') {
+        directApiDisabled = true;
+        try {
+          const fallbackRes = await fetch('/api/health', { cache: 'no-store' });
+          if (!fallbackRes.ok) return null;
+          return await fallbackRes.json();
+        } catch {
+          return null;
+        }
+      }
       return null;
     }
   },
