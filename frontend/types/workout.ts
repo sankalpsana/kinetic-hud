@@ -290,12 +290,52 @@ export interface CanonicalExerciseOption {
   verification_status?: VerificationStatus;
 }
 
+export interface AdminFlagReport {
+  user_id: string;
+  reason: string;
+  created_at?: string;
+}
+
+export interface AdminAlias {
+  id: string;
+  alias_name: string;
+}
+
+export interface AdminQueueCounts {
+  needs_review: number;
+  flagged: number;
+  needs_custom_gif: number;
+  verified: number;
+  with_user_flags: number;
+  total: number;
+}
+
+export interface PromptPreviewResponse {
+  exercise_id: string;
+  split: string;
+  camera_angle: string;
+  frame_1_prompt: string;
+  frame_2_prompt: string;
+}
+
+export interface SplitPromptRule {
+  split: string;
+  summary: string;
+  example_name: string;
+  example_muscle: string;
+  camera_angle: string;
+  frame_1_prompt: string;
+  frame_2_prompt: string;
+}
+
 export interface AdminQueuedExercise {
   id: string;
   canonical_name: string;
   primary_muscle: string;
   movement_pattern: string;
   equipment_tag: string;
+  primary_split?: string;
+  split_rotation?: string;
   biomechanical_cue: string;
   tempo_recommendation?: string;
   target_muscle_svg_tag?: string;
@@ -306,4 +346,11 @@ export interface AdminQueuedExercise {
   verification_status: VerificationStatus;
   created_by_ai: boolean;
   candidate_gifs: CandidateGifOption[];
+  visual_source?: 'custom_3d' | 'external' | 'missing';
+  log_count?: number;
+  user_count?: number;
+  flag_count?: number;
+  flag_reports?: AdminFlagReport[];
+  aliases?: AdminAlias[];
+  gif_generation_status?: 'queued' | 'skipped_no_key' | 'disabled';
 }

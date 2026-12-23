@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import type {
+  AdminQueueCounts,
   AdminQueuedExercise,
   BodyCompDraft,
   BodyScan,
@@ -8,8 +9,10 @@ import type {
   CoachMemory,
   MachineCandidate,
   PastSession,
+  PromptPreviewResponse,
   RoutineGenerateResponse,
   SessionSwapItem,
+  SplitPromptRule,
   SummaryData,
   UserEquipment,
   UserProfile,
@@ -354,13 +357,34 @@ export const api = {
     }),
 
   // Admin / Reviewer Verification Portal
-  getReviewQueue: (status = 'auto_unverified,flagged', missingCustomGif = false) => {
+  getReviewQueue: (
+    status = 'auto_unverified,flagged',
+    missingCustomGif = false,
+    hasFlags = false
+  ) => {
     const params = new URLSearchParams({ status });
     if (missingCustomGif) params.set('missing_custom_gif', 'true');
-    return apiRequest<{ exercises: AdminQueuedExercise[]; count: number }>(
-      `/api/admin/exercises?${params.toString()}`
-    );
+    if (hasFlags) params.set('has_flags', 'true');
+    return apiRequest<{
+      exercises: AdminQueuedExercise[];
+      count: number;
+      counts: AdminQueueCounts;
+    }>(`/api/admin/exercises?${params.toString()}`);
   },
+  getSplitPromptRules: () =>
+    apiRequest<{ rules: Record<string, SplitPromptRule> }>('/api/admin/prompt-rules'),
+  getPromptPreview: (
+    exerciseId: string,
+    payload: {
+      reviewer_notes?: string;
+      biomechanical_cue?: string;
+      camera_override?: 'auto' | 'front' | 'rear';
+    } = {}
+  ) =>
+    apiRequest<PromptPreviewResponse>(`/api/admin/exercises/${exerciseId}/prompt-preview`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   createAdminExercise: (payload: {
     canonical_name: string;
     primary_muscle: string;
@@ -371,7 +395,11 @@ export const api = {
     biomechanical_cue: string;
     auto_generate_gif: boolean;
   }) =>
-    apiRequest<{ success: boolean; exercise: AdminQueuedExercise }>('/api/admin/exercises', {
+    apiRequest<{
+      success: boolean;
+      exercise: AdminQueuedExercise;
+      gif_generation_status?: 'queued' | 'skipped_no_key' | 'disabled';
+    }>('/api/admin/exercises', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -412,6 +440,10 @@ export const api = {
       primary_muscle?: string;
       equipment_tag?: string;
       biomechanical_cue?: string;
+      tempo_recommendation?: string;
+      target_muscle_svg_tag?: string;
+      resistance_profile?: string;
+      stability_tier?: string;
     }
   ) =>
     apiRequest<{ success: boolean; exercise: AdminQueuedExercise }>(
@@ -421,8 +453,24 @@ export const api = {
         body: JSON.stringify(payload),
       }
     ),
+  dismissExerciseFlags: (exerciseId: string) =>
+    apiRequest<{ success: boolean; exercise_id: string; exercise: AdminQueuedExercise }>(
+      `/api/admin/exercises/${exerciseId}/dismiss-flags`,
+      { method: 'POST' }
+    ),
+  deleteExerciseAlias: (aliasId: string) =>
+    apiRequest<{ success: boolean; deleted_alias_id: string }>(`/api/admin/aliases/${aliasId}`, {
+      method: 'DELETE',
+    }),
   deleteOrMergeExercise: (exerciseId: string, mergeIntoId?: string) =>
-    apiRequest<{ success: boolean }>(
+    apiRequest<{
+      success: boolean;
+      deleted_exercise_id: string;
+      merged_into_id?: string | null;
+      moved_set_logs?: number;
+      merged_weight_records?: number;
+      alias_added?: string | null;
+    }>(
       `/api/admin/exercises/${exerciseId}${mergeIntoId ? `?merge_into_id=${encodeURIComponent(mergeIntoId)}` : ''}`,
       { method: 'DELETE' }
     ),

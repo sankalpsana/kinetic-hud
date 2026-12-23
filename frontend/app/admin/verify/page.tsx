@@ -1,698 +1,920 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
-import HUDHeader from '@/components/layout/HUDHeader';
 import { api, ApiError } from '@/lib/api';
 import { useSupabaseAuth } from '@/lib/auth';
+import AddExerciseModal from '@/components/admin/AddExerciseModal';
+import ExerciseReviewPanel, {
+  type ExerciseMetadataDraft,
+} from '@/components/admin/ExerciseReviewPanel';
+import MergeDeleteModal from '@/components/admin/MergeDeleteModal';
+import ReviewQueueList from '@/components/admin/ReviewQueueList';
+import SplitPromptRulesModal from '@/components/admin/SplitPromptRulesModal';
 import type {
+  AdminQueueCounts,
   AdminQueuedExercise,
   CandidateGifOption,
   CanonicalExerciseOption,
 } from '@/types/workout';
 
+type StatusTabKey = 'needs_review' | 'flagged' | 'needs_custom_gif' | 'verified';
+
+interface PendingFrameState {
+  f1?: File;
+  f2?: File;
+  f1Url?: string;
+  f2Url?: string;
+}
+
+const DEFAULT_COUNTS: AdminQueueCounts = {
+  needs_review: 0,
+  flagged: 0,
+  needs_custom_gif: 0,
+  verified: 0,
+  with_user_flags: 0,
+  total: 0,
+};
+
+function makeDraftFromExercise(ex: AdminQueuedExercise): ExerciseMetadataDraft {
+  return {
+    canonical_name: ex.canonical_name || '',
+    primary_muscle: ex.primary_muscle || 'Chest',
+    equipment_tag: ex.equipment_tag || 'machine',
+    biomechanical_cue: ex.biomechanical_cue || '',
+    tempo_recommendation: ex.tempo_recommendation || '',
+    target_muscle_svg_tag: ex.target_muscle_svg_tag || '',
+    resistance_profile: ex.resistance_profile || 'lengthened',
+    stability_tier: ex.stability_tier || 'A',
+  };
+}
+
 export default function AdminVerifyPage() {
   const { user, authLoading } = useSupabaseAuth(true);
 
-  const [statusFilter, setStatusFilter] = useState<string>('auto_unverified,flagged');
-  const [missingCustomOnly, setMissingCustomOnly] = useState<boolean>(false);
+  const [statusTab, setStatusTab] = useState<StatusTabKey>('needs_review');
+  const [splitFilter, setSplitFilter] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [queue, setQueue] = useState<AdminQueuedExercise[]>([]);
+  const [counts, setCounts] = useState<AdminQueueCounts>(DEFAULT_COUNTS);
   const [allExercises, setAllExercises] = useState<CanonicalExerciseOption[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showMobileDetail, setShowMobileDetail] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<'prompts' | 'upload' | 'pick'>('prompts');
+
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [accessDenied, setAccessDenied] = useState<boolean>(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
 
-  // New exercise drawer state
-  const [showAddForm, setShowAddForm] = useState<boolean>(false);
+  // Modals
+  const [showSplitRules, setShowSplitRules] = useState<boolean>(false);
+  const [showAddModal, setShowAddModal] = useState<boolean>(false);
   const [creatingEx, setCreatingEx] = useState<boolean>(false);
-  const [newEx, setNewEx] = useState({
-    canonical_name: '',
-    primary_muscle: 'Chest',
-    movement_pattern: 'Horizontal Press',
-    equipment_tag: 'machine',
-    primary_split: 'PUSH',
-    split_rotation: 'A',
-    biomechanical_cue: 'Control 3-second eccentric and pause briefly in the deep lengthened stretch.',
-    auto_generate_gif: true,
-  });
+  const [showMergeModal, setShowMergeModal] = useState<boolean>(false);
 
-  // Per-card editing & upload state
+  // Per-exercise working state
   const [selectedGifs, setSelectedGifs] = useState<Record<string, string>>({});
-  const [editedCues, setEditedCues] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, ExerciseMetadataDraft>>({});
+  const [reviewerNotes, setReviewerNotes] = useState<Record<string, string>>({});
   const [catalogSearch, setCatalogSearch] = useState<Record<string, string>>({});
   const [catalogResults, setCatalogResults] = useState<Record<string, CandidateGifOption[]>>({});
-  const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
-  const [regenNotes, setRegenNotes] = useState<Record<string, string>>({});
-  const [pendingFrames, setPendingFrames] = useState<Record<string, { f1?: File; f2?: File }>>({});
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingFrames, setPendingFrames] = useState<Record<string, PendingFrameState>>({});
+  const [uploadMeta, setUploadMeta] = useState<
+    Record<string, { top_bg_mse?: number | null; gif_size_kb?: number | null; isDraft?: boolean }>
+  >({});
+  const [queuedGenIds, setQueuedGenIds] = useState<Set<string>>(new Set());
+  const [busyState, setBusyState] = useState<{ id: string; action: string } | null>(null);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 4000);
-  };
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const loadQueue = useCallback(async () => {
-    try {
-      const [queueRes, exRes] = await Promise.all([
-        api.getReviewQueue(statusFilter, missingCustomOnly),
-        api.listExercises(),
-      ]);
-      const items = queueRes.exercises || [];
-      setQueue(items);
-      setAllExercises(exRes.exercises || []);
-      setAccessDenied(false);
+  const showToast = useCallback((msg: string, isError = false) => {
+    setToast({ msg, isError });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4200);
+  }, []);
 
-      const initialGifs: Record<string, string> = {};
-      const initialCues: Record<string, string> = {};
+  const hydrateRows = useCallback((items: AdminQueuedExercise[]) => {
+    setSelectedGifs((prev) => {
+      const next = { ...prev };
       for (const item of items) {
-        initialGifs[item.id] = item.gif_url || item.candidate_gifs?.[0]?.gif_url || '';
-        initialCues[item.id] = item.biomechanical_cue || '';
+        if (!next[item.id] || item.visual_source === 'custom_3d') {
+          next[item.id] = item.gif_url || item.candidate_gifs?.[0]?.gif_url || '';
+        }
       }
-      setSelectedGifs(initialGifs);
-      setEditedCues(initialCues);
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 403 || err.status === 401)) {
-        setAccessDenied(true);
-      } else {
-        console.error('Failed to load reviewer queue:', err);
+      return next;
+    });
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (const item of items) {
+        if (!next[item.id]) {
+          next[item.id] = makeDraftFromExercise(item);
+        }
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [statusFilter, missingCustomOnly]);
+      return next;
+    });
+  }, []);
+
+  const loadQueue = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!opts?.silent) setRefreshing(true);
+      const statusParam =
+        statusTab === 'needs_review'
+          ? 'auto_unverified,flagged'
+          : statusTab === 'flagged'
+          ? 'flagged'
+          : statusTab === 'verified'
+          ? 'verified'
+          : 'all';
+      const missingCustom = statusTab === 'needs_custom_gif';
+
+      try {
+        const queueRes = await api.getReviewQueue(statusParam, missingCustom);
+        const items = queueRes.exercises || [];
+        setQueue(items);
+        setCounts(queueRes.counts || DEFAULT_COUNTS);
+        setAccessDenied(false);
+        hydrateRows(items);
+
+        // Remove IDs from queuedGenIds once a custom 3D GIF lands
+        setQueuedGenIds((prev) => {
+          if (prev.size === 0) return prev;
+          const next = new Set(prev);
+          for (const item of items) {
+            if (next.has(item.id) && item.visual_source === 'custom_3d') {
+              next.delete(item.id);
+            }
+          }
+          return next;
+        });
+
+        setSelectedId((cur) => {
+          if (cur && items.some((x) => x.id === cur)) return cur;
+          return items[0]?.id || null;
+        });
+
+        // Gate library list fetch strictly behind verified reviewer access
+        try {
+          const exRes = await api.listExercises();
+          setAllExercises(exRes.exercises || []);
+        } catch (err) {
+          console.error('Failed to load exercise library for merge picker:', err);
+        }
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 403 || err.status === 401)) {
+          setAccessDenied(true);
+        } else {
+          showToast(
+            err instanceof Error ? err.message : 'Failed to load verification queue.',
+            true
+          );
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [statusTab, hydrateRows, showToast]
+  );
 
   useEffect(() => {
     if (authLoading || !user) return;
     let active = true;
     Promise.resolve().then(() => {
-      if (active) {
-        loadQueue();
-      }
+      if (active) void loadQueue();
     });
     return () => {
       active = false;
     };
   }, [authLoading, user, loadQueue]);
 
-  const handleCatalogSearch = async (ex: AdminQueuedExercise) => {
-    const q = (catalogSearch[ex.id] || ex.canonical_name).trim();
-    try {
-      const res = await api.searchGifCatalog(q, ex.primary_muscle, 8);
-      setCatalogResults((prev) => ({ ...prev, [ex.id]: res.results || [] }));
-    } catch (err) {
-      console.error('Catalog search failed:', err);
-    }
-  };
+  // Lightweight polling ONLY while background Gemini generation is queued
+  useEffect(() => {
+    if (queuedGenIds.size === 0 || accessDenied) return;
+    const interval = setInterval(() => {
+      void loadQueue({ silent: true });
+    }, 8000);
+    return () => clearInterval(interval);
+  }, [queuedGenIds.size, accessDenied, loadQueue]);
 
-  const handleApprove = async (ex: AdminQueuedExercise) => {
-    const chosenGif = selectedGifs[ex.id] || ex.gif_url;
-    if (!chosenGif) return;
-    setBusyId(ex.id);
-    try {
-      await api.verifyExercise(ex.id, {
-        gif_url: chosenGif,
-        poster_image_url: chosenGif,
-        biomechanical_cue: editedCues[ex.id],
-      });
-      setQueue((prev) => prev.filter((item) => item.id !== ex.id));
-      showToast(`Verified "${ex.canonical_name}" cleanly.`);
-    } catch (err) {
-      console.error('Verify failed:', err);
-      showToast('Failed to verify exercise.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleUploadSingleGif = async (ex: AdminQueuedExercise, file: File | undefined) => {
-    if (!file) return;
-    setBusyId(ex.id);
-    try {
-      const fd = new FormData();
-      fd.append('gif_file', file);
-      fd.append('verify_now', 'true');
-      if (editedCues[ex.id]?.trim()) fd.append('biomechanical_cue', editedCues[ex.id].trim());
-      const res = await api.uploadExerciseVisual(ex.id, fd);
-      setSelectedGifs((p) => ({ ...p, [ex.id]: res.gif_url }));
-      if (missingCustomOnly || statusFilter === 'auto_unverified,flagged') {
-        setQueue((prev) => prev.filter((item) => item.id !== ex.id));
-      } else {
-        setQueue((prev) => prev.map((item) => (item.id === ex.id ? res.exercise : item)));
+  const filteredQueue = useMemo(() => {
+    return queue.filter((ex) => {
+      if (splitFilter !== 'ALL' && (ex.primary_split || '').toUpperCase() !== splitFilter) {
+        return false;
       }
-      showToast(`Uploaded "${ex.canonical_name}" (${res.gif_size_kb} KB) to Supabase Storage.`);
-    } catch (err) {
-      console.error('GIF upload failed:', err);
-      showToast(err instanceof Error ? err.message : 'Failed to upload GIF.');
-    } finally {
-      setBusyId(null);
-    }
-  };
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return `${ex.canonical_name} ${ex.primary_muscle} ${ex.equipment_tag} ${ex.primary_split || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [queue, splitFilter, searchQuery]);
+
+  const selectedExercise = useMemo(
+    () =>
+      filteredQueue.find((x) => x.id === selectedId) ||
+      queue.find((x) => x.id === selectedId) ||
+      filteredQueue[0] ||
+      null,
+    [filteredQueue, queue, selectedId]
+  );
+
+  const pickNextAfterRemoval = useCallback(
+    (removedId: string) => {
+      const idx = filteredQueue.findIndex((x) => x.id === removedId);
+      const remaining = filteredQueue.filter((x) => x.id !== removedId);
+      if (remaining.length === 0) {
+        setSelectedId(null);
+        setShowMobileDetail(false);
+        return;
+      }
+      const nextItem = remaining[Math.min(Math.max(0, idx), remaining.length - 1)];
+      setSelectedId(nextItem.id);
+    },
+    [filteredQueue]
+  );
+
+  const handleCopy = useCallback(
+    async (text: string, label: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(`Copied ${label}.`);
+      } catch {
+        showToast(`Could not copy ${label} — select and copy manually.`, true);
+      }
+    },
+    [showToast]
+  );
+
+  const handleSetFrame = useCallback((exerciseId: string, slot: 'f1' | 'f2', file: File) => {
+    setPendingFrames((prev) => {
+      const cur = prev[exerciseId] || {};
+      const oldUrl = slot === 'f1' ? cur.f1Url : cur.f2Url;
+      if (oldUrl) URL.revokeObjectURL(oldUrl);
+      const nextUrl = URL.createObjectURL(file);
+      return {
+        ...prev,
+        [exerciseId]: {
+          ...cur,
+          [slot]: file,
+          [slot === 'f1' ? 'f1Url' : 'f2Url']: nextUrl,
+        },
+      };
+    });
+  }, []);
+
+  const handleClearFrame = useCallback((exerciseId: string, slot: 'f1' | 'f2') => {
+    setPendingFrames((prev) => {
+      const cur = prev[exerciseId] || {};
+      const oldUrl = slot === 'f1' ? cur.f1Url : cur.f2Url;
+      if (oldUrl) URL.revokeObjectURL(oldUrl);
+      return {
+        ...prev,
+        [exerciseId]: {
+          ...cur,
+          [slot]: undefined,
+          [slot === 'f1' ? 'f1Url' : 'f2Url']: undefined,
+        },
+      };
+    });
+  }, []);
+
+  const handleDraftChange = useCallback(
+    (ex: AdminQueuedExercise, patch: Partial<ExerciseMetadataDraft>) => {
+      setDrafts((prev) => ({
+        ...prev,
+        [ex.id]: {
+          ...(prev[ex.id] || makeDraftFromExercise(ex)),
+          ...patch,
+        },
+      }));
+    },
+    []
+  );
+
+  const handleApprove = useCallback(
+    async (ex: AdminQueuedExercise) => {
+      const chosenGif = selectedGifs[ex.id] || ex.gif_url;
+      if (!chosenGif) {
+        showToast('Select, generate, or upload a GIF before approving.', true);
+        return;
+      }
+      const draft = drafts[ex.id] || makeDraftFromExercise(ex);
+      setBusyState({ id: ex.id, action: 'approve' });
+      try {
+        // Omit poster_image_url so backend preserves existing lightweight poster.jpg
+        const res = await api.verifyExercise(ex.id, {
+          gif_url: chosenGif,
+          canonical_name: draft.canonical_name.trim() || undefined,
+          primary_muscle: draft.primary_muscle,
+          equipment_tag: draft.equipment_tag,
+          biomechanical_cue: draft.biomechanical_cue,
+          tempo_recommendation: draft.tempo_recommendation.trim() || undefined,
+          target_muscle_svg_tag: draft.target_muscle_svg_tag.trim() || undefined,
+          resistance_profile: draft.resistance_profile,
+          stability_tier: draft.stability_tier,
+        });
+        setUploadMeta((prev) => ({
+          ...prev,
+          [ex.id]: { ...prev[ex.id], isDraft: false },
+        }));
+
+        if (statusTab === 'needs_review' || statusTab === 'flagged') {
+          pickNextAfterRemoval(ex.id);
+          setQueue((prev) => prev.filter((item) => item.id !== ex.id));
+        } else {
+          setQueue((prev) =>
+            prev.map((item) =>
+              item.id === ex.id ? { ...item, ...res.exercise, flag_count: 0, flag_reports: [] } : item
+            )
+          );
+        }
+        showToast(`Approved & verified "${draft.canonical_name || ex.canonical_name}".`);
+        void loadQueue({ silent: true });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to verify exercise.', true);
+      } finally {
+        setBusyState(null);
+      }
+    },
+    [selectedGifs, drafts, statusTab, pickNextAfterRemoval, showToast, loadQueue]
+  );
 
   const handleUploadFramePair = async (ex: AdminQueuedExercise) => {
     const pair = pendingFrames[ex.id];
     if (!pair?.f1 || !pair?.f2) return;
-    setBusyId(ex.id);
+    const draft = drafts[ex.id] || makeDraftFromExercise(ex);
+    setBusyState({ id: ex.id, action: 'upload_pair' });
     try {
       const fd = new FormData();
       fd.append('frame_1', pair.f1);
       fd.append('frame_2', pair.f2);
-      fd.append('verify_now', 'true');
-      if (editedCues[ex.id]?.trim()) fd.append('biomechanical_cue', editedCues[ex.id].trim());
-      const res = await api.uploadExerciseVisual(ex.id, fd);
-      setSelectedGifs((p) => ({ ...p, [ex.id]: res.gif_url }));
-      setPendingFrames((p) => ({ ...p, [ex.id]: {} }));
-      if (missingCustomOnly || statusFilter === 'auto_unverified,flagged') {
-        setQueue((prev) => prev.filter((item) => item.id !== ex.id));
-      } else {
-        setQueue((prev) => prev.map((item) => (item.id === ex.id ? res.exercise : item)));
+      // Draft-first: never silently auto-verify before reviewer inspects the stitched loop
+      fd.append('verify_now', 'false');
+      if (draft.biomechanical_cue.trim()) {
+        fd.append('biomechanical_cue', draft.biomechanical_cue.trim());
       }
-      showToast(`Stitched & uploaded "${ex.canonical_name}" (${res.gif_size_kb} KB) to Supabase.`);
+      const res = await api.uploadExerciseVisual(ex.id, fd);
+      setSelectedGifs((prev) => ({ ...prev, [ex.id]: res.gif_url }));
+      setUploadMeta((prev) => ({
+        ...prev,
+        [ex.id]: {
+          top_bg_mse: res.top_bg_mse ?? null,
+          gif_size_kb: res.gif_size_kb,
+          isDraft: true,
+        },
+      }));
+      setQueue((prev) =>
+        prev.map((item) =>
+          item.id === ex.id
+            ? {
+                ...item,
+                ...res.exercise,
+                visual_source: 'custom_3d',
+              }
+            : item
+        )
+      );
+      showToast(
+        `Draft GIF created (${res.gif_size_kb} KB${
+          res.top_bg_mse != null ? `, border MSE ${res.top_bg_mse}` : ''
+        }). Inspect the preview, then click Approve & Verify.`
+      );
     } catch (err) {
-      console.error('Frame pair stitch/upload failed:', err);
-      showToast(err instanceof Error ? err.message : 'Failed to stitch frames.');
+      showToast(err instanceof Error ? err.message : 'Failed to stitch frames.', true);
     } finally {
-      setBusyId(null);
+      setBusyState(null);
+    }
+  };
+
+  const handleUploadSingleGif = async (ex: AdminQueuedExercise, file: File) => {
+    const draft = drafts[ex.id] || makeDraftFromExercise(ex);
+    setBusyState({ id: ex.id, action: 'upload_gif' });
+    try {
+      const fd = new FormData();
+      fd.append('gif_file', file);
+      fd.append('verify_now', 'false');
+      if (draft.biomechanical_cue.trim()) {
+        fd.append('biomechanical_cue', draft.biomechanical_cue.trim());
+      }
+      const res = await api.uploadExerciseVisual(ex.id, fd);
+      setSelectedGifs((prev) => ({ ...prev, [ex.id]: res.gif_url }));
+      setUploadMeta((prev) => ({
+        ...prev,
+        [ex.id]: { gif_size_kb: res.gif_size_kb, isDraft: true },
+      }));
+      setQueue((prev) =>
+        prev.map((item) =>
+          item.id === ex.id ? { ...item, ...res.exercise, visual_source: 'custom_3d' } : item
+        )
+      );
+      showToast(`Uploaded draft GIF (${res.gif_size_kb} KB). Review above, then Approve & Verify.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to upload GIF.', true);
+    } finally {
+      setBusyState(null);
     }
   };
 
   const handleRegenerateVisual = async (ex: AdminQueuedExercise) => {
-    setBusyId(ex.id);
+    setBusyState({ id: ex.id, action: 'regen' });
     try {
-      const res = await api.regenerateExerciseVisual(ex.id, regenNotes[ex.id] || '');
+      const res = await api.regenerateExerciseVisual(ex.id, reviewerNotes[ex.id] || '');
       if (res.gif_url) {
-        setSelectedGifs((p) => ({ ...p, [ex.id]: res.gif_url as string }));
+        setSelectedGifs((prev) => ({ ...prev, [ex.id]: res.gif_url as string }));
       }
-      setQueue((prev) => prev.map((item) => (item.id === ex.id ? res.exercise : item)));
-      showToast(`Regenerated 3D GIF for "${ex.canonical_name}" (${res.gif_size_kb ?? '?'} KB).`);
+      setUploadMeta((prev) => ({
+        ...prev,
+        [ex.id]: {
+          top_bg_mse: res.top_bg_mse ?? null,
+          gif_size_kb: res.gif_size_kb ?? null,
+          isDraft: true,
+        },
+      }));
+      setQueue((prev) =>
+        prev.map((item) =>
+          item.id === ex.id ? { ...item, ...res.exercise, visual_source: 'custom_3d' } : item
+        )
+      );
+      showToast(
+        `Regenerated 3D GIF for "${ex.canonical_name}" (${res.gif_size_kb ?? '?'} KB). Inspect before approving.`
+      );
     } catch (err) {
-      console.error('Regenerate visual failed:', err);
-      showToast(err instanceof Error ? err.message : 'Gemini visual regeneration failed.');
+      showToast(err instanceof Error ? err.message : 'Gemini visual regeneration failed.', true);
     } finally {
-      setBusyId(null);
+      setBusyState(null);
     }
   };
 
-  const handleCreateExercise = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newEx.canonical_name.trim() || creatingEx) return;
+  const handleCatalogSearch = async (ex: AdminQueuedExercise) => {
+    const q = (catalogSearch[ex.id] || ex.canonical_name).trim();
+    try {
+      const res = await api.searchGifCatalog(q, ex.primary_muscle, 12);
+      setCatalogResults((prev) => ({ ...prev, [ex.id]: res.results || [] }));
+      if ((res.results || []).length === 0) {
+        showToast(`No catalog matches found for "${q}".`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Catalog search failed.', true);
+    }
+  };
+
+  const handleDismissFlags = async (ex: AdminQueuedExercise) => {
+    setBusyState({ id: ex.id, action: 'dismiss_flags' });
+    try {
+      const res = await api.dismissExerciseFlags(ex.id);
+      setQueue((prev) =>
+        prev.map((item) =>
+          item.id === ex.id
+            ? { ...item, ...res.exercise, flag_count: 0, flag_reports: [] }
+            : item
+        )
+      );
+      showToast(`Dismissed athlete flag reports for "${ex.canonical_name}".`);
+      void loadQueue({ silent: true });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to dismiss flags.', true);
+    } finally {
+      setBusyState(null);
+    }
+  };
+
+  const handleDeleteAlias = async (ex: AdminQueuedExercise, aliasId: string) => {
+    setBusyState({ id: ex.id, action: 'delete_alias' });
+    try {
+      await api.deleteExerciseAlias(aliasId);
+      setQueue((prev) =>
+        prev.map((item) =>
+          item.id === ex.id
+            ? { ...item, aliases: (item.aliases || []).filter((a) => a.id !== aliasId) }
+            : item
+        )
+      );
+      showToast('Removed alias mapping.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to remove alias.', true);
+    } finally {
+      setBusyState(null);
+    }
+  };
+
+  const handleCreateExercise = async (payload: {
+    canonical_name: string;
+    primary_muscle: string;
+    movement_pattern: string;
+    equipment_tag: string;
+    primary_split: string;
+    split_rotation: string;
+    biomechanical_cue: string;
+    auto_generate_gif: boolean;
+  }) => {
     setCreatingEx(true);
     try {
-      const res = await api.createAdminExercise(newEx);
-      setShowAddForm(false);
-      setNewEx((prev) => ({ ...prev, canonical_name: '' }));
-      showToast(
-        newEx.auto_generate_gif
-          ? `Added "${res.exercise.canonical_name}" — Gemini 3D GIF generating in background.`
-          : `Added "${res.exercise.canonical_name}" — upload its GIF below.`
-      );
-      await loadQueue();
+      const res = await api.createAdminExercise(payload);
+      setShowAddModal(false);
+      setStatusTab('needs_review');
+      setSelectedId(res.exercise.id);
+      setShowMobileDetail(true);
+
+      if (res.gif_generation_status === 'queued') {
+        setQueuedGenIds((prev) => new Set(prev).add(res.exercise.id));
+        setActiveTab('prompts');
+        showToast(
+          `Added "${res.exercise.canonical_name}" — background 3D GIF generation queued.`
+        );
+      } else if (res.gif_generation_status === 'skipped_no_key') {
+        setActiveTab('upload');
+        showToast(
+          `Added "${res.exercise.canonical_name}" — no Gemini key configured; copy prompts & upload 2 frames.`
+        );
+      } else {
+        setActiveTab('upload');
+        showToast(`Added "${res.exercise.canonical_name}" — ready for 2-frame upload.`);
+      }
+      await loadQueue({ silent: true });
     } catch (err) {
-      console.error('Create exercise failed:', err);
-      showToast(err instanceof Error ? err.message : 'Failed to add exercise.');
+      showToast(err instanceof Error ? err.message : 'Failed to create exercise.', true);
     } finally {
       setCreatingEx(false);
     }
   };
 
-  const handleDeleteOrMerge = async (ex: AdminQueuedExercise) => {
-    const mergeId = mergeTargets[ex.id] || undefined;
-    setBusyId(ex.id);
+  const handleConfirmMergeOrDelete = async (removedId: string, mergeIntoId?: string) => {
+    setBusyState({ id: removedId, action: 'merge_delete' });
     try {
-      await api.deleteOrMergeExercise(ex.id, mergeId);
-      setQueue((prev) => prev.filter((item) => item.id !== ex.id));
-      showToast(mergeId ? `Merged "${ex.canonical_name}" into canonical alias.` : `Deleted "${ex.canonical_name}".`);
+      const res = await api.deleteOrMergeExercise(removedId, mergeIntoId);
+      setShowMergeModal(false);
+      pickNextAfterRemoval(removedId);
+      setQueue((prev) => prev.filter((item) => item.id !== removedId));
+      setAllExercises((prev) => prev.filter((item) => item.id !== removedId));
+      if (mergeIntoId) {
+        setSelectedId(mergeIntoId);
+        showToast(
+          `Merged cleanly — moved ${res.moved_set_logs ?? 0} set log(s) & ${
+            res.merged_weight_records ?? 0
+          } weight record(s)${res.alias_added ? `, alias "${res.alias_added}" saved` : ''}.`
+        );
+      } else {
+        showToast('Exercise permanently deleted.');
+      }
+      void loadQueue({ silent: true });
     } catch (err) {
-      console.error('Delete/merge failed:', err);
-      showToast('Failed to delete/merge exercise.');
+      showToast(err instanceof Error ? err.message : 'Failed to merge/delete exercise.', true);
     } finally {
-      setBusyId(null);
+      setBusyState(null);
     }
   };
 
-  return (
-    <>
-      <HUDHeader title="Reviewer Portal" backHref="/profile" />
+  // Desktop keyboard shortcuts (disabled when typing in form controls or modal open)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowSplitRules(false);
+        setShowAddModal(false);
+        setShowMergeModal(false);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        showSplitRules ||
+        showAddModal ||
+        showMergeModal ||
+        accessDenied
+      ) {
+        return;
+      }
+      if (e.key === '1') setActiveTab('prompts');
+      else if (e.key === '2') setActiveTab('upload');
+      else if (e.key === '3') setActiveTab('pick');
+      else if (e.key.toLowerCase() === 'j' && filteredQueue.length > 0) {
+        const idx = filteredQueue.findIndex((x) => x.id === selectedExercise?.id);
+        const next = filteredQueue[(idx + 1) % filteredQueue.length];
+        if (next) setSelectedId(next.id);
+      } else if (e.key.toLowerCase() === 'k' && filteredQueue.length > 0) {
+        const idx = filteredQueue.findIndex((x) => x.id === selectedExercise?.id);
+        const prev = filteredQueue[(idx - 1 + filteredQueue.length) % filteredQueue.length];
+        if (prev) setSelectedId(prev.id);
+      } else if (
+        e.key.toLowerCase() === 'a' &&
+        selectedExercise &&
+        !busyState &&
+        (selectedGifs[selectedExercise.id] || selectedExercise.gif_url)
+      ) {
+        void handleApprove(selectedExercise);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    filteredQueue,
+    selectedExercise,
+    selectedGifs,
+    busyState,
+    showSplitRules,
+    showAddModal,
+    showMergeModal,
+    accessDenied,
+    handleApprove,
+  ]);
 
-      <main className="flex-1 w-full pt-hud pb-hud-sticky px-page-margin max-w-md mx-auto">
+  const statusTiles: Array<{
+    key: StatusTabKey;
+    label: string;
+    sub: string;
+    count: number;
+    accent: string;
+  }> = [
+    {
+      key: 'needs_review',
+      label: 'Needs Review',
+      sub: 'AI-added & flagged',
+      count: counts.needs_review,
+      accent: 'text-tertiary',
+    },
+    {
+      key: 'flagged',
+      label: 'Flagged by Users',
+      sub: `${counts.with_user_flags} with athlete notes`,
+      count: counts.flagged,
+      accent: 'text-error',
+    },
+    {
+      key: 'needs_custom_gif',
+      label: 'Needs 3D GIF',
+      sub: 'Missing custom visual',
+      count: counts.needs_custom_gif,
+      accent: 'text-primary',
+    },
+    {
+      key: 'verified',
+      label: 'Verified',
+      sub: `Live • ${counts.total} total`,
+      count: counts.verified,
+      accent: 'text-primary',
+    },
+  ];
+
+  return (
+    <div className="min-h-screen w-full bg-surface text-on-surface">
+      {/* Full-width Sticky Desktop Header */}
+      <header className="sticky top-0 z-40 w-full bg-surface/95 backdrop-blur-xl border-b border-outline-variant">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg overflow-hidden border border-outline-variant bg-surface-container-lowest shrink-0">
+              <Image
+                src="/logo.png"
+                alt="LyftAI Logo"
+                width={36}
+                height={36}
+                className="w-full h-full object-cover"
+                priority
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="font-headline text-headline-md text-on-surface truncate">
+                  Reviewer Portal
+                </h1>
+                <span className="hidden md:inline-block px-2 py-0.5 rounded-full bg-secondary-container text-primary font-label text-[10px]">
+                  LyftAI
+                </span>
+              </div>
+              <p className="hidden lg:block font-body text-[12px] text-on-surface-variant truncate">
+                Inspect split prompts, upload 2 frames to stitch 3D GIFs, and merge duplicates safely.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {!accessDenied && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void loadQueue()}
+                  disabled={refreshing}
+                  className="hidden sm:inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-lg bg-surface-container border border-outline-variant hover:border-primary text-[12px] font-label text-on-surface-variant hover:text-on-surface disabled:opacity-50"
+                  title="Refresh queue"
+                >
+                  <span
+                    className={`material-symbols-outlined text-[17px] ${refreshing ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  >
+                    refresh
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSplitRules(true)}
+                  className="min-h-[36px] px-3 rounded-lg bg-surface-container border border-outline-variant hover:border-primary text-[12px] font-label text-on-surface whitespace-nowrap"
+                >
+                  Split Rules
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(true)}
+                  className="min-h-[36px] px-3.5 rounded-lg bg-primary-container text-on-primary-container text-[12px] font-label font-semibold hover:opacity-90 whitespace-nowrap"
+                >
+                  + Add Exercise
+                </button>
+              </>
+            )}
+            <Link
+              href="/readiness"
+              className="hidden md:inline-flex min-h-[36px] px-3 rounded-lg items-center text-[12px] font-label text-on-surface-variant hover:text-on-surface border border-transparent hover:border-outline-variant whitespace-nowrap"
+            >
+              Athlete View
+            </Link>
+            <Link
+              href="/profile"
+              className="w-9 h-9 rounded-full bg-surface-container border border-outline-variant hover:border-primary inline-flex items-center justify-center text-on-surface"
+              aria-label="Open profile"
+            >
+              <span className="material-symbols-outlined text-[19px]">person</span>
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-16">
         {authLoading || loading ? (
-          <div className="py-20 flex flex-col items-center gap-gutter-sm">
+          <div className="py-24 flex flex-col items-center gap-3">
             <span className="w-8 h-8 border-2 border-primary-container border-t-transparent rounded-full animate-spin" />
             <span className="font-label text-label-sm text-on-surface-variant">
               Loading verification queue...
             </span>
           </div>
         ) : accessDenied ? (
-          <div className="mt-8 bg-surface-container border border-error/40 rounded-lg p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
+          <div className="max-w-md mx-auto mt-10 bg-surface-container border border-error/40 rounded-2xl p-6 text-center flex flex-col items-center gap-3">
             <span className="material-symbols-outlined text-error text-[40px]">gpp_maybe</span>
-            <h1 className="font-headline text-headline-md text-on-surface">
+            <h2 className="font-headline text-headline-md text-on-surface">
               403 • Reviewer access required
-            </h1>
+            </h2>
             <p className="font-body text-body-sm text-on-surface-variant">
               This portal is restricted to reviewer accounts.
             </p>
             <Link
               href="/readiness"
-              className="mt-1 min-h-[44px] px-gutter-xl rounded-md bg-primary-container text-on-primary-container font-label text-label-lg inline-flex items-center"
+              className="mt-1 min-h-[42px] px-5 rounded-lg bg-primary-container text-on-primary-container font-label text-label-lg inline-flex items-center"
             >
               Back to Train
             </Link>
           </div>
         ) : (
-          <div className="flex flex-col gap-gutter-lg">
-            <div className="flex flex-col gap-gutter-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-label text-label-sm text-primary uppercase">
-                  Visual audit queue
-                </span>
-                <span className="font-mono text-label-sm text-on-surface-variant tabular-nums">
-                  {queue.length} queued
-                </span>
-              </div>
-              <h1 className="font-display text-display-md-mobile text-on-surface">
-                Exercise Demo Review
-              </h1>
-              <p className="font-body text-body-sm text-on-surface-variant">
-                Inspect AI-added and flagged exercises, choose the right animation, or merge duplicates.
-              </p>
-            </div>
-
-            {/* Filter Pills + Add Exercise Toggle */}
-            <div className="flex flex-col gap-gutter-sm">
-              <div className="flex gap-gutter-xs overflow-x-auto pb-1">
-                {[
-                  { key: 'auto_unverified,flagged', missing: false, label: 'Pending + Flagged' },
-                  { key: 'all', missing: true, label: 'Needs Custom GIF' },
-                  { key: 'verified', missing: false, label: 'Verified' },
-                  { key: 'all', missing: false, label: 'All' },
-                ].map((tab) => {
-                  const active = statusFilter === tab.key && missingCustomOnly === tab.missing;
-                  return (
-                    <button
-                      key={`${tab.key}-${tab.missing}`}
-                      type="button"
-                      onClick={() => {
-                        setLoading(true);
-                        setStatusFilter(tab.key);
-                        setMissingCustomOnly(tab.missing);
-                      }}
-                      className={`min-h-[34px] px-gutter-md rounded-full font-label text-label-sm whitespace-nowrap border transition-colors ${
-                        active
-                          ? 'bg-secondary-container text-on-secondary-container border-primary'
-                          : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:text-on-surface'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowAddForm((v) => !v)}
-                className="self-start min-h-[36px] px-gutter-md rounded-md bg-surface-container-high border border-outline-variant text-primary font-label text-label-sm inline-flex items-center gap-1.5"
-              >
-                <span className="material-symbols-outlined text-[18px]">
-                  {showAddForm ? 'close' : 'add'}
-                </span>
-                <span>{showAddForm ? 'Cancel' : 'Add New Exercise'}</span>
-              </button>
-
-              {showAddForm && (
-                <form
-                  onSubmit={handleCreateExercise}
-                  className="bg-surface-container border border-outline-variant rounded-lg p-gutter-md flex flex-col gap-gutter-sm"
-                >
-                  <input
-                    type="text"
-                    required
-                    placeholder="Exercise name (e.g., Pendulum Squat)"
-                    value={newEx.canonical_name}
-                    onChange={(e) => setNewEx((p) => ({ ...p, canonical_name: e.target.value }))}
-                    className="min-h-[40px] px-gutter-md rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
-                  />
-                  <div className="grid grid-cols-2 gap-gutter-sm">
-                    <select
-                      value={newEx.primary_split}
-                      onChange={(e) => setNewEx((p) => ({ ...p, primary_split: e.target.value }))}
-                      className="min-h-[38px] px-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
-                    >
-                      <option value="PUSH">PUSH</option>
-                      <option value="PULL">PULL</option>
-                      <option value="LEGS">LEGS</option>
-                    </select>
-                    <select
-                      value={newEx.primary_muscle}
-                      onChange={(e) => setNewEx((p) => ({ ...p, primary_muscle: e.target.value }))}
-                      className="min-h-[38px] px-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
-                    >
-                      {[
-                        'Chest',
-                        'Upper Chest',
-                        'Lats',
-                        'Upper Back',
-                        'Traps',
-                        'Shoulders',
-                        'Rear Delts',
-                        'Biceps',
-                        'Triceps',
-                        'Quadriceps',
-                        'Hamstrings',
-                        'Glutes',
-                        'Adductors',
-                        'Calves',
-                        'Abs',
-                      ].map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="grid grid-cols-2 gap-gutter-sm">
-                    <input
-                      type="text"
-                      placeholder="equipment_tag (machine)"
-                      value={newEx.equipment_tag}
-                      onChange={(e) => setNewEx((p) => ({ ...p, equipment_tag: e.target.value }))}
-                      className="min-h-[38px] px-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Pattern (Squat, Hinge...)"
-                      value={newEx.movement_pattern}
-                      onChange={(e) => setNewEx((p) => ({ ...p, movement_pattern: e.target.value }))}
-                      className="min-h-[38px] px-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
-                    />
-                  </div>
-                  <textarea
-                    rows={2}
-                    value={newEx.biomechanical_cue}
-                    onChange={(e) => setNewEx((p) => ({ ...p, biomechanical_cue: e.target.value }))}
-                    className="p-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface resize-none"
-                  />
-                  <label className="flex items-center gap-2 text-body-sm text-on-surface-variant">
-                    <input
-                      type="checkbox"
-                      checked={newEx.auto_generate_gif}
-                      onChange={(e) => setNewEx((p) => ({ ...p, auto_generate_gif: e.target.checked }))}
-                    />
-                    <span>Auto-generate 3D GIF with Gemini in background</span>
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={creatingEx}
-                    className="min-h-[42px] rounded-md bg-primary-container text-on-primary-container font-label text-label-md disabled:opacity-50"
-                  >
-                    {creatingEx ? 'Saving...' : 'Create Exercise'}
-                  </button>
-                </form>
-              )}
-            </div>
-
-            {toast && (
-              <div className="p-gutter-md rounded-md bg-secondary-container border border-primary/50 text-body-sm text-primary">
-                {toast}
-              </div>
-            )}
-
-            {queue.length === 0 ? (
-              <div className="p-gutter-xl bg-surface-container border border-outline-variant rounded-lg text-center flex flex-col items-center gap-gutter-sm">
-                <span className="material-symbols-outlined text-primary text-[36px]">task_alt</span>
-                <h2 className="font-title text-title-md text-on-surface">Review queue clear</h2>
-                <p className="font-body text-body-sm text-on-surface-variant">
-                  No exercises matching filter &ldquo;{statusFilter}&rdquo;.
-                </p>
-              </div>
-            ) : (
-              queue.map((ex) => {
-                const activeGif = selectedGifs[ex.id] || ex.gif_url;
-                const candidates = [
-                  ...(ex.candidate_gifs || []),
-                  ...(catalogResults[ex.id] || []),
-                ];
-                // Deduplicate candidates by gif_url
-                const seenUrls = new Set<string>();
-                const uniqueCandidates = candidates.filter((c) => {
-                  if (!c.gif_url || seenUrls.has(c.gif_url)) return false;
-                  seenUrls.add(c.gif_url);
-                  return true;
-                });
-
+          <div className="flex flex-col gap-4">
+            {/* 4 Interactive Summary Filter Tiles */}
+            <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {statusTiles.map((tile) => {
+                const active = statusTab === tile.key;
                 return (
-                  <div
-                    key={ex.id}
-                    className="bg-surface-container border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md"
+                  <button
+                    key={tile.key}
+                    type="button"
+                    onClick={() => {
+                      setStatusTab(tile.key);
+                      setShowMobileDetail(false);
+                    }}
+                    className={`text-left p-3.5 rounded-xl bg-surface-container border transition-all ${
+                      active
+                        ? 'border-primary ring-1 ring-primary/30'
+                        : 'border-outline-variant hover:border-primary/50'
+                    }`}
                   >
-                    <div className="flex items-start justify-between gap-gutter-sm">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-gutter-xs">
-                          <span
-                            className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm ${
-                              ex.verification_status === 'flagged'
-                                ? 'bg-error-container/40 text-error'
-                                : ex.verification_status === 'verified'
-                                ? 'bg-secondary-container text-primary'
-                                : 'bg-tertiary-container/20 text-tertiary'
-                            }`}
-                          >
-                            {ex.verification_status}
-                          </span>
-                          <span className="font-body text-body-sm text-on-surface-variant">
-                            {ex.primary_muscle} • {ex.equipment_tag}
-                          </span>
-                        </div>
-                        <h3 className="font-headline text-headline-md text-on-surface mt-1">
-                          {ex.canonical_name}
-                        </h3>
-                      </div>
-                    </div>
-
-                    {/* Active Preview */}
-                    <div className="w-full h-44 rounded-md bg-surface-container-lowest border border-outline-variant overflow-hidden flex items-center justify-center">
-                      {activeGif ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img src={activeGif} alt={ex.canonical_name} className="w-full h-full object-contain" />
-                      ) : (
-                        <span className="font-body text-body-sm text-on-surface-variant">No GIF URL selected</span>
-                      )}
-                    </div>
-
-                    {/* Candidate GIF Grid */}
-                    {uniqueCandidates.length > 0 && (
-                      <div className="flex flex-col gap-gutter-xs">
-                        <span className="font-label text-label-sm text-on-surface-variant uppercase">
-                          Candidate demos
-                        </span>
-                        <div className="grid grid-cols-2 gap-gutter-sm">
-                          {uniqueCandidates.slice(0, 8).map((cand) => {
-                            const isSelected = activeGif === cand.gif_url;
-                            return (
-                              <button
-                                key={`${ex.id}-${cand.gif_url}`}
-                                type="button"
-                                onClick={() => setSelectedGifs((p) => ({ ...p, [ex.id]: cand.gif_url }))}
-                                className={`p-gutter-sm rounded-md border text-left transition-colors flex flex-col gap-gutter-xs ${
-                                  isSelected
-                                    ? 'bg-secondary-container/50 border-primary'
-                                    : 'bg-surface-container-low border-outline-variant hover:border-primary/50'
-                                }`}
-                              >
-                                <div className="w-full h-24 rounded-sm bg-surface-container-lowest overflow-hidden">
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={cand.gif_url}
-                                    alt={cand.name}
-                                    className="w-full h-full object-contain"
-                                  />
-                                </div>
-                                <span className="font-body text-body-sm text-on-surface line-clamp-1">
-                                  {cand.name}
-                                </span>
-                                {cand.vision_score !== undefined && (
-                                  <span className="font-mono text-[11px] text-primary">
-                                    Match {(cand.vision_score * 100).toFixed(0)}%
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Custom Supabase Storage Upload & Gemini 3D Regeneration */}
-                    <div className="p-gutter-md rounded-md bg-surface-container-low border border-outline-variant flex flex-col gap-gutter-sm">
-                      <span className="font-label text-label-sm text-primary uppercase">
-                        Upload to Supabase Storage
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-label-sm text-on-surface-variant">
+                        {tile.label}
                       </span>
-
-                      {/* Option A: Direct GIF upload */}
-                      <label className="flex items-center justify-between gap-2 min-h-[38px] px-gutter-md rounded-md bg-surface-container border border-outline-variant text-body-sm text-on-surface cursor-pointer hover:border-primary/60">
-                        <span>Upload finished .gif</span>
-                        <span className="font-label text-label-sm text-primary">Choose GIF</span>
-                        <input
-                          type="file"
-                          accept="image/gif"
-                          disabled={busyId === ex.id}
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            e.target.value = '';
-                            void handleUploadSingleGif(ex, f);
-                          }}
-                          className="hidden"
-                        />
-                      </label>
-
-                      {/* Option B: 2-frame stitch upload */}
-                      <div className="flex flex-col gap-gutter-xs pt-1 border-t border-outline-variant/60">
-                        <span className="font-body text-[12px] text-on-surface-variant">
-                          Or upload Start + Peak frames (auto-stitches 960×540 GIF):
-                        </span>
-                        <div className="grid grid-cols-2 gap-gutter-xs">
-                          <label className="min-h-[36px] px-2 rounded-md bg-surface-container border border-outline-variant text-[12px] text-on-surface-variant flex items-center justify-center cursor-pointer truncate">
-                            {pendingFrames[ex.id]?.f1 ? pendingFrames[ex.id]?.f1?.name : '1. Start frame'}
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg,image/webp"
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                if (f) setPendingFrames((p) => ({ ...p, [ex.id]: { ...p[ex.id], f1: f } }));
-                              }}
-                              className="hidden"
-                            />
-                          </label>
-                          <label className="min-h-[36px] px-2 rounded-md bg-surface-container border border-outline-variant text-[12px] text-on-surface-variant flex items-center justify-center cursor-pointer truncate">
-                            {pendingFrames[ex.id]?.f2 ? pendingFrames[ex.id]?.f2?.name : '2. Peak frame'}
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg,image/webp"
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                if (f) setPendingFrames((p) => ({ ...p, [ex.id]: { ...p[ex.id], f2: f } }));
-                              }}
-                              className="hidden"
-                            />
-                          </label>
-                        </div>
-                        {pendingFrames[ex.id]?.f1 && pendingFrames[ex.id]?.f2 && (
-                          <button
-                            type="button"
-                            disabled={busyId === ex.id}
-                            onClick={() => handleUploadFramePair(ex)}
-                            className="min-h-[38px] rounded-md bg-secondary-container text-on-secondary-container font-label text-label-sm"
-                          >
-                            {busyId === ex.id ? 'Stitching & Uploading...' : 'Stitch & Upload Pair'}
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Option C: Regenerate with Gemini */}
-                      <div className="flex gap-gutter-xs pt-1 border-t border-outline-variant/60">
-                        <input
-                          type="text"
-                          value={regenNotes[ex.id] ?? ''}
-                          onChange={(e) => setRegenNotes((p) => ({ ...p, [ex.id]: e.target.value }))}
-                          placeholder="Optional camera/cue note..."
-                          className="flex-1 min-h-[38px] px-gutter-sm rounded-md bg-surface-container border border-outline-variant text-[12px] text-on-surface"
-                        />
-                        <button
-                          type="button"
-                          disabled={busyId === ex.id}
-                          onClick={() => handleRegenerateVisual(ex)}
-                          className="min-h-[38px] px-gutter-md rounded-md bg-surface-container-high border border-outline-variant text-primary font-label text-label-sm whitespace-nowrap disabled:opacity-50"
-                        >
-                          {busyId === ex.id ? 'Working...' : 'Regen 3D GIF'}
-                        </button>
-                      </div>
+                      <span className={`font-headline text-xl font-bold tabular-nums ${tile.accent}`}>
+                        {tile.count}
+                      </span>
                     </div>
-
-                    {/* Search Grounded Catalog or Custom URL */}
-                    <div className="flex gap-gutter-sm">
-                      <input
-                        type="text"
-                        value={catalogSearch[ex.id] ?? ''}
-                        onChange={(e) => setCatalogSearch((p) => ({ ...p, [ex.id]: e.target.value }))}
-                        placeholder="Search ExerciseDB catalog..."
-                        className="flex-1 min-h-[40px] px-gutter-md rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface focus:outline-none focus:border-primary"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleCatalogSearch(ex)}
-                        className="min-h-[40px] px-gutter-md rounded-md bg-surface-container-high border border-outline-variant text-primary font-label text-label-sm"
-                      >
-                        Search
-                      </button>
-                    </div>
-
-                    <div className="flex flex-col gap-gutter-xs">
-                      <label className="font-label text-label-sm text-on-surface-variant">
-                        Selected GIF URL
-                      </label>
-                      <input
-                        type="text"
-                        value={activeGif}
-                        onChange={(e) => setSelectedGifs((p) => ({ ...p, [ex.id]: e.target.value }))}
-                        className="min-h-[40px] px-gutter-md rounded-md bg-surface-container-low border border-outline-variant text-body-sm font-mono text-on-surface"
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-gutter-xs">
-                      <label className="font-label text-label-sm text-on-surface-variant">
-                        Form cue
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={editedCues[ex.id] ?? ''}
-                        onChange={(e) => setEditedCues((p) => ({ ...p, [ex.id]: e.target.value }))}
-                        className="p-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface resize-none"
-                      />
-                    </div>
-
-                    {/* Approve vs Merge/Delete */}
-                    <div className="flex flex-col gap-gutter-sm pt-gutter-sm border-t border-outline-variant">
-                      <button
-                        type="button"
-                        disabled={busyId === ex.id || !activeGif}
-                        onClick={() => handleApprove(ex)}
-                        className="w-full min-h-[44px] rounded-md bg-primary-container hover:opacity-90 text-on-primary-container font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs disabled:opacity-50"
-                      >
-                        <span className="material-symbols-outlined text-title-md">verified</span>
-                        <span>{busyId === ex.id ? 'Updating...' : 'Approve & verify'}</span>
-                      </button>
-
-                      <div className="flex items-center gap-gutter-sm">
-                        <select
-                          value={mergeTargets[ex.id] || ''}
-                          onChange={(e) => setMergeTargets((p) => ({ ...p, [ex.id]: e.target.value }))}
-                          className="flex-1 min-h-[40px] px-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
-                        >
-                          <option value="">Delete without merge (or pick target)</option>
-                          {allExercises
-                            .filter((opt) => opt.id !== ex.id)
-                            .map((opt) => (
-                              <option key={opt.id} value={opt.id}>
-                                Merge into: {opt.canonical_name}
-                              </option>
-                            ))}
-                        </select>
-                        <button
-                          type="button"
-                          disabled={busyId === ex.id}
-                          onClick={() => handleDeleteOrMerge(ex)}
-                          className="min-h-[40px] px-gutter-md rounded-md bg-error-container hover:opacity-90 text-on-error-container font-label text-label-sm shrink-0"
-                        >
-                          {mergeTargets[ex.id] ? 'Merge' : 'Delete'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                    <p className="font-body text-[11px] text-on-surface-variant/80 mt-0.5">
+                      {tile.sub}
+                    </p>
+                  </button>
                 );
-              })
-            )}
+              })}
+            </section>
+
+            {/* Desktop Master-Detail Workspace */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className={showMobileDetail ? 'hidden lg:contents' : 'contents'}>
+                <ReviewQueueList
+                  items={filteredQueue}
+                  selectedId={selectedExercise?.id || null}
+                  searchQuery={searchQuery}
+                  splitFilter={splitFilter}
+                  queuedGenIds={queuedGenIds}
+                  onSearchChange={setSearchQuery}
+                  onSplitFilterChange={setSplitFilter}
+                  onSelect={(id) => {
+                    setSelectedId(id);
+                    setShowMobileDetail(true);
+                  }}
+                />
+              </div>
+
+              <div className={showMobileDetail ? 'contents' : 'hidden lg:contents'}>
+                {selectedExercise ? (
+                  <ExerciseReviewPanel
+                    exercise={selectedExercise}
+                    activeTab={activeTab}
+                    selectedGif={selectedGifs[selectedExercise.id] || ''}
+                    draft={drafts[selectedExercise.id] || makeDraftFromExercise(selectedExercise)}
+                    reviewerNotes={reviewerNotes[selectedExercise.id] || ''}
+                    frames={pendingFrames[selectedExercise.id] || {}}
+                    catalogQuery={catalogSearch[selectedExercise.id] || ''}
+                    catalogResults={catalogResults[selectedExercise.id] || []}
+                    lastUploadMeta={uploadMeta[selectedExercise.id]}
+                    busyAction={
+                      busyState?.id === selectedExercise.id ? busyState.action : null
+                    }
+                    isQueuedGen={queuedGenIds.has(selectedExercise.id)}
+                    onBackMobile={() => setShowMobileDetail(false)}
+                    onTabChange={setActiveTab}
+                    onSelectGif={(url) =>
+                      setSelectedGifs((prev) => ({ ...prev, [selectedExercise.id]: url }))
+                    }
+                    onDraftChange={(patch) => handleDraftChange(selectedExercise, patch)}
+                    onReviewerNotesChange={(notes) =>
+                      setReviewerNotes((prev) => ({ ...prev, [selectedExercise.id]: notes }))
+                    }
+                    onSetFrame={(slot, file) => handleSetFrame(selectedExercise.id, slot, file)}
+                    onClearFrame={(slot) => handleClearFrame(selectedExercise.id, slot)}
+                    onStitchAndUpload={() => void handleUploadFramePair(selectedExercise)}
+                    onUploadSingleGif={(file) => void handleUploadSingleGif(selectedExercise, file)}
+                    onRegenerate={() => void handleRegenerateVisual(selectedExercise)}
+                    onCatalogQueryChange={(q) =>
+                      setCatalogSearch((prev) => ({ ...prev, [selectedExercise.id]: q }))
+                    }
+                    onCatalogSearch={() => void handleCatalogSearch(selectedExercise)}
+                    onDismissFlags={() => void handleDismissFlags(selectedExercise)}
+                    onDeleteAlias={(aliasId) => void handleDeleteAlias(selectedExercise, aliasId)}
+                    onApprove={() => void handleApprove(selectedExercise)}
+                    onOpenMergeDelete={() => setShowMergeModal(true)}
+                    onCopy={(text, label) => void handleCopy(text, label)}
+                  />
+                ) : (
+                  <section className="lg:col-span-8 xl:col-span-9 bg-surface-container border border-outline-variant rounded-xl p-12 text-center flex flex-col items-center gap-2">
+                    <span className="material-symbols-outlined text-primary text-[40px]">task_alt</span>
+                    <h2 className="font-headline text-headline-md text-on-surface">
+                      All clear in this view
+                    </h2>
+                    <p className="font-body text-body-sm text-on-surface-variant max-w-sm">
+                      No exercises match the selected filter. Switch summary tiles above or add a new exercise.
+                    </p>
+                  </section>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </main>
-    </>
+
+      {/* Modals */}
+      <SplitPromptRulesModal
+        isOpen={showSplitRules}
+        onClose={() => setShowSplitRules(false)}
+        onCopy={(text, label) => void handleCopy(text, label)}
+      />
+
+      <AddExerciseModal
+        isOpen={showAddModal}
+        isCreating={creatingEx}
+        onCreate={handleCreateExercise}
+        onClose={() => setShowAddModal(false)}
+      />
+
+      {selectedExercise && (
+        <MergeDeleteModal
+          key={`${selectedExercise.id}-${showMergeModal ? 'open' : 'closed'}`}
+          isOpen={showMergeModal}
+          exercise={selectedExercise}
+          allExercises={allExercises}
+          isBusy={busyState?.action === 'merge_delete'}
+          onConfirm={(removedId, mergeIntoId) =>
+            void handleConfirmMergeOrDelete(removedId, mergeIntoId)
+          }
+          onClose={() => setShowMergeModal(false)}
+        />
+      )}
+
+      {/* Fixed Bottom-Center Toast */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-[80] max-w-md w-[calc(100%-2rem)] px-4 py-2.5 rounded-xl bg-surface-container-high border shadow-2xl text-body-sm text-center ${
+            toast.isError
+              ? 'border-error text-error'
+              : 'border-primary text-on-surface'
+          }`}
+        >
+          {toast.msg}
+        </div>
+      )}
+    </div>
   );
 }

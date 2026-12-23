@@ -48,6 +48,30 @@ class AdminRegenerateVisualRequest(BaseModel):
         return sanitize_text(v, max_length=400)
 
 
+class AdminPromptPreviewRequest(BaseModel):
+    reviewer_notes: Optional[str] = Field(default="", max_length=400)
+    biomechanical_cue: Optional[str] = Field(default=None, max_length=500)
+    camera_override: Optional[str] = Field(default="auto", max_length=16)
+
+    @field_validator("reviewer_notes")
+    @classmethod
+    def clean_notes(cls, v: Optional[str]) -> str:
+        return sanitize_text(v, max_length=400)
+
+    @field_validator("biomechanical_cue")
+    @classmethod
+    def clean_cue(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return sanitize_text(v, max_length=500)
+
+    @field_validator("camera_override")
+    @classmethod
+    def clean_camera(cls, v: Optional[str]) -> str:
+        clean = (v or "auto").strip().lower()
+        return clean if clean in {"auto", "front", "rear"} else "auto"
+
+
 class AdminExerciseCreateRequest(BaseModel):
     canonical_name: str = Field(..., min_length=2, max_length=120)
     primary_muscle: str = Field(default="Chest", max_length=60)

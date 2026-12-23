@@ -19,11 +19,26 @@ export default function LoginPage() {
   const [comingSoonHint, setComingSoonHint] = useState<string | null>(null);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
-        router.replace('/readiness');
+    let active = true;
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
+      if (!active || !session) return;
+      try {
+        const prof = await api.getProfile();
+        if (!active) return;
+        if (prof.role === 'reviewer') {
+          router.replace('/admin/verify');
+        } else if (prof.onboarding_completed === false) {
+          router.replace('/onboarding');
+        } else {
+          router.replace('/readiness');
+        }
+      } catch {
+        if (active) router.replace('/readiness');
       }
     });
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -56,7 +71,11 @@ export default function LoginPage() {
         if (error) throw error;
         try {
           const prof = await api.getProfile();
-          router.replace(prof.onboarding_completed === false ? '/onboarding' : '/readiness');
+          if (prof.role === 'reviewer') {
+            router.replace('/admin/verify');
+          } else {
+            router.replace(prof.onboarding_completed === false ? '/onboarding' : '/readiness');
+          }
         } catch {
           router.replace('/readiness');
         }

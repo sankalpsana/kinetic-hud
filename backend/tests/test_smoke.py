@@ -1898,6 +1898,221 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertEqual(resp.json()["source"], "ai_synthesized")
         mock_bg.assert_called_once()
 
+    def test_admin_portal_counts_flags_prompts_aliases_poster_and_merge(self):
+        from unittest.mock import patch
+
+        exercises_rows = [
+            {
+                "id": "ex-verified-flagged",
+                "canonical_name": "Cable Lateral Raise",
+                "primary_muscle": "Shoulders",
+                "movement_pattern": "Lateral Raise",
+                "equipment_tag": "cable",
+                "primary_split": "PUSH",
+                "biomechanical_cue": "Raise in scapular plane.",
+                "gif_url": "https://cuknlybldgmxoqejytyf.supabase.co/storage/v1/object/public/exercise-media/ex-verified-flagged/demo.gif",
+                "poster_image_url": "https://cuknlybldgmxoqejytyf.supabase.co/storage/v1/object/public/exercise-media/ex-verified-flagged/poster.jpg",
+                "verification_status": "verified",
+            },
+            {
+                "id": "ex-dup",
+                "canonical_name": "Cable Side Raise",
+                "primary_muscle": "Shoulders",
+                "movement_pattern": "Lateral Raise",
+                "equipment_tag": "cable",
+                "primary_split": "PUSH",
+                "biomechanical_cue": "Old cue.",
+                "gif_url": "",
+                "poster_image_url": "",
+                "verification_status": "auto_unverified",
+            },
+        ]
+
+        upserted_aliases = []
+        updated_verify_payloads = []
+        deleted_flags = []
+        deleted_aliases = []
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "exercises":
+                tbl.select.return_value.order.return_value.execute.return_value.data = exercises_rows
+                def eq_select(col, val):
+                    match = next((r for r in exercises_rows if r["id"] == val), None)
+                    m = MagicMock()
+                    m.maybe_single.return_value.execute.return_value.data = match
+                    return m
+                tbl.select.return_value.eq.side_effect = eq_select
+                def cap_update(payload):
+                    updated_verify_payloads.append(payload)
+                    u = MagicMock()
+                    u.eq.return_value.execute.return_value.data = [{"id": "ex-verified-flagged", **payload}]
+                    return u
+                tbl.update.side_effect = cap_update
+                def cap_insert(payload):
+                    ins = MagicMock()
+                    ins.execute.return_value.data = [{"id": "ex-new-1", **payload}]
+                    return ins
+                tbl.insert.side_effect = cap_insert
+                tbl.delete.return_value.eq.return_value.execute.return_value.data = [{"id": "ex-dup"}]
+            elif name == "set_logs":
+                tbl.select.return_value.execute.return_value.data = [
+                    {"exercise_id": "ex-verified-flagged"},
+                    {"exercise_id": "ex-verified-flagged"},
+                    {"exercise_id": "ex-dup"},
+                ]
+                tbl.update.return_value.eq.return_value.execute.return_value.data = [{"id": "sl-1"}]
+            elif name == "user_exercise_weights":
+                def select_uw(*args, **kwargs):
+                    s = MagicMock()
+                    s.execute.return_value.data = [
+                        {"exercise_id": "ex-verified-flagged", "user_id": "u1"},
+                        {"exercise_id": "ex-dup", "user_id": "u1"},
+                    ]
+                    def eq_uw(col, val):
+                        m = MagicMock()
+                        if val == "ex-dup":
+                            m.execute.return_value.data = [
+                                {
+                                    "user_id": "u1",
+                                    "exercise_id": "ex-dup",
+                                    "best_weight_kg": 15.0,
+                                    "last_weight_kg": 12.5,
+                                    "last_reps": 12,
+                                    "last_rpe": 8.5,
+                                    "recommended_weight_kg": 15.0,
+                                    "last_session_id": "s-new",
+                                    "last_performed_at": "2026-12-20T10:00:00Z",
+                                }
+                            ]
+                        else:
+                            m.execute.return_value.data = [
+                                {
+                                    "user_id": "u1",
+                                    "exercise_id": "ex-verified-flagged",
+                                    "best_weight_kg": 17.5,
+                                    "last_weight_kg": 10.0,
+                                    "last_reps": 10,
+                                    "last_rpe": 8.0,
+                                    "recommended_weight_kg": 12.5,
+                                    "last_session_id": "s-old",
+                                    "last_performed_at": "2026-12-10T10:00:00+00:00",
+                                }
+                            ]
+                        return m
+                    s.eq.side_effect = eq_uw
+                    return s
+                tbl.select.side_effect = select_uw
+                tbl.upsert.return_value.execute.return_value.data = [{}]
+                tbl.delete.return_value.eq.return_value.execute.return_value.data = [{}]
+            elif name == "exercise_flags":
+                tbl.select.return_value.order.return_value.execute.return_value.data = [
+                    {"exercise_id": "ex-verified-flagged", "user_id": "u1", "reason": "Wrong cable angle", "created_at": "2026-12-22T08:00:00Z"}
+                ]
+                def del_flag():
+                    d = MagicMock()
+                    d.eq.side_effect = lambda col, val: (deleted_flags.append(val) or MagicMock(execute=lambda: MagicMock(data=[])))
+                    return d
+                tbl.delete.side_effect = del_flag
+            elif name == "exercise_aliases":
+                tbl.select.return_value.execute.return_value.data = [
+                    {"id": "al-1", "alias_name": "side cable raise", "canonical_id": "ex-verified-flagged"}
+                ]
+                tbl.update.return_value.eq.return_value.execute.return_value.data = []
+                def cap_upsert(payload, on_conflict=None):
+                    upserted_aliases.append((payload, on_conflict))
+                    m = MagicMock()
+                    m.execute.return_value.data = [payload]
+                    return m
+                tbl.upsert.side_effect = cap_upsert
+                def del_alias():
+                    d = MagicMock()
+                    d.eq.side_effect = lambda col, val: (deleted_aliases.append(val) or MagicMock(execute=lambda: MagicMock(data=[{"id": val}])))
+                    return d
+                tbl.delete.side_effect = del_alias
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="rev-1", email="rev@example.com", role="reviewer"
+        )
+        client = TestClient(web_app)
+
+        with patch("routers.admin.get_supabase", return_value=mock_sb):
+            # 1. Enriched queue + live counts + athlete flags surfaced on verified exercise
+            q_resp = client.get("/api/admin/exercises?status=auto_unverified,flagged")
+            self.assertEqual(q_resp.status_code, 200)
+            q_body = q_resp.json()
+            self.assertEqual(q_body["counts"]["needs_review"], 2)
+            self.assertEqual(q_body["counts"]["with_user_flags"], 1)
+            self.assertEqual(q_body["counts"]["needs_custom_gif"], 1)
+            flagged_item = next(e for e in q_body["exercises"] if e["id"] == "ex-verified-flagged")
+            self.assertEqual(flagged_item["flag_count"], 1)
+            self.assertEqual(flagged_item["log_count"], 2)
+            self.assertEqual(flagged_item["visual_source"], "custom_3d")
+
+            # 2. Split prompt rules & per-exercise prompt-preview
+            rules_resp = client.get("/api/admin/prompt-rules")
+            self.assertEqual(rules_resp.status_code, 200)
+            self.assertIn("PUSH", rules_resp.json()["rules"])
+            self.assertIn("PULL", rules_resp.json()["rules"])
+            self.assertIn("LEGS", rules_resp.json()["rules"])
+
+            pp_resp = client.post(
+                "/api/admin/exercises/ex-verified-flagged/prompt-preview",
+                json={"reviewer_notes": "Keep elbows soft", "camera_override": "rear"},
+            )
+            self.assertEqual(pp_resp.status_code, 200)
+            self.assertIn("REAR-SIDE", pp_resp.json()["camera_angle"])
+            self.assertIn("Keep elbows soft", pp_resp.json()["frame_1_prompt"])
+
+            # 3. Verify preserves existing poster.jpg instead of overwriting with demo.gif
+            ver_resp = client.post(
+                "/api/admin/exercises/ex-verified-flagged/verify",
+                json={"gif_url": exercises_rows[0]["gif_url"]},
+            )
+            self.assertEqual(ver_resp.status_code, 200)
+            self.assertTrue(updated_verify_payloads[-1]["poster_image_url"].endswith("poster.jpg"))
+
+            # 4. Dismiss flags & delete alias
+            df_resp = client.post("/api/admin/exercises/ex-verified-flagged/dismiss-flags")
+            self.assertEqual(df_resp.status_code, 200)
+            self.assertIn("ex-verified-flagged", deleted_flags)
+
+            da_resp = client.delete("/api/admin/aliases/al-1")
+            self.assertEqual(da_resp.status_code, 200)
+            self.assertIn("al-1", deleted_aliases)
+
+            # 5. Merge returns impact counters & upserts alias cleanly
+            m_resp = client.delete("/api/admin/exercises/ex-dup?merge_into_id=ex-verified-flagged")
+            self.assertEqual(m_resp.status_code, 200)
+            m_body = m_resp.json()
+            self.assertEqual(m_body["moved_set_logs"], 1)
+            self.assertEqual(m_body["merged_weight_records"], 1)
+            self.assertEqual(m_body["alias_added"], "cable side raise")
+            self.assertEqual(upserted_aliases[-1][1], "alias_name")
+
+        # 6. Explicit gif_generation_status on create (skipped_no_key vs disabled)
+        with (
+            patch("routers.admin.get_supabase", return_value=mock_sb),
+            patch("routers.admin.resolve_user_key_status"),
+            patch("routers.admin.has_gemini_key", return_value=False),
+        ):
+            c_skip = client.post(
+                "/api/admin/exercises",
+                json={"canonical_name": "Pendulum Squat", "auto_generate_gif": True},
+            )
+            c_dis = client.post(
+                "/api/admin/exercises",
+                json={"canonical_name": "Belt Squat", "auto_generate_gif": False},
+            )
+        self.assertEqual(c_skip.status_code, 200)
+        self.assertEqual(c_skip.json()["gif_generation_status"], "skipped_no_key")
+        self.assertEqual(c_dis.status_code, 200)
+        self.assertEqual(c_dis.json()["gif_generation_status"], "disabled")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -50,7 +50,7 @@ export default function NavigationDock() {
     };
   }, [userId, pathname]);
 
-  if (pathname === '/login' || pathname === '/onboarding') {
+  if (pathname === '/login' || pathname === '/onboarding' || pathname.startsWith('/admin')) {
     return null;
   }
 

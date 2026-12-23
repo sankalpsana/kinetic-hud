@@ -9,9 +9,15 @@ interface HUDHeaderProps {
   title: string;
   backHref?: string;
   onBack?: () => void;
+  maxWidthClass?: string;
 }
 
-export default function HUDHeader({ title, backHref, onBack }: HUDHeaderProps) {
+export default function HUDHeader({
+  title,
+  backHref,
+  onBack,
+  maxWidthClass = 'max-w-md',
+}: HUDHeaderProps) {
   const [initials, setInitials] = useState<string | null>(null);
 
   useEffect(() => {
@@ -39,7 +45,7 @@ export default function HUDHeader({ title, backHref, onBack }: HUDHeaderProps) {
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 pt-safe bg-surface/90 backdrop-blur-xl border-b border-outline-variant/70">
-      <div className="h-14 max-w-md mx-auto px-page-margin flex items-center justify-between gap-gutter-md">
+      <div className={`h-14 ${maxWidthClass} mx-auto px-page-margin flex items-center justify-between gap-gutter-md`}>
         <div className="flex items-center gap-gutter-sm min-w-0">
           {backHref ? (
             <Link

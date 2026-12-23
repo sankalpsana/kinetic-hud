@@ -29,9 +29,62 @@ _REAR_VIEW_MUSCLES = {
 }
 
 
+SPLIT_PROMPT_RULES: Dict[str, Dict[str, Any]] = {
+    "PUSH": {
+        "summary": "Chest, Upper Chest, Shoulders use 3/4 FRONT-SIDE; Triceps use 3/4 REAR-SIDE.",
+        "example": {
+            "canonical_name": "30° Incline Dumbbell Press",
+            "primary_muscle": "Upper Chest",
+            "movement_pattern": "Incline Press",
+            "equipment_tag": "dumbbell",
+            "primary_split": "PUSH",
+            "biomechanical_cue": "Tuck elbows ~45°, lower dumbbells to upper chest with a 1-second stretch pause, press slightly inward.",
+        },
+    },
+    "PULL": {
+        "summary": "Lats, Upper Back, Traps, Rear Delts use 3/4 REAR-SIDE; Biceps use 3/4 FRONT-SIDE.",
+        "example": {
+            "canonical_name": "45° Chest-Supported T-Bar Row",
+            "primary_muscle": "Upper Back",
+            "movement_pattern": "Horizontal Row",
+            "equipment_tag": "machine",
+            "primary_split": "PULL",
+            "biomechanical_cue": "Flare elbows 60–70°, drive shoulder blades together at the top, and allow full scapular protraction at the bottom.",
+        },
+    },
+    "LEGS": {
+        "summary": "Quads & Adductors use 3/4 FRONT-SIDE; Hamstrings, Glutes & Calves use 3/4 REAR-SIDE.",
+        "example": {
+            "canonical_name": "Seated Leg Curl",
+            "primary_muscle": "Hamstrings",
+            "movement_pattern": "Knee Flexion",
+            "equipment_tag": "leg_extension_curl",
+            "primary_split": "LEGS",
+            "biomechanical_cue": "Lock lap pad down firmly, keep ankle roller behind ankles, squeeze knees down under hips and control 3s return.",
+        },
+    },
+}
+
+
+def resolve_camera_angle(exercise: Dict[str, Any], camera_override: str = "auto") -> str:
+    """Resolve locked-off camera orientation ('auto' | 'front' | 'rear')."""
+    override = (camera_override or "auto").strip().lower()
+    if override == "rear":
+        return "fixed locked-off 3/4 REAR-SIDE view"
+    if override == "front":
+        return "fixed locked-off 3/4 FRONT-SIDE view"
+    name = str(exercise.get("canonical_name") or "").lower()
+    muscle = str(exercise.get("primary_muscle") or "").lower()
+    is_rear = muscle in _REAR_VIEW_MUSCLES or any(
+        k in name for k in ("row", "pulldown", "face pull", "rdl", "romanian deadlift", "calf", "tricep")
+    )
+    return "fixed locked-off 3/4 REAR-SIDE view" if is_rear else "fixed locked-off 3/4 FRONT-SIDE view"
+
+
 def build_exercise_frame_prompts(
     exercise: Dict[str, Any],
     reviewer_notes: str = "",
+    camera_override: str = "auto",
 ) -> Tuple[str, str]:
     """Build locked-off 16:9 2-step prompts tailored to muscle group, equipment, and cue."""
     name = str(exercise.get("canonical_name") or "Exercise").strip()
@@ -40,10 +93,7 @@ def build_exercise_frame_prompts(
     equipment = str(exercise.get("equipment_tag") or "machine").replace("_", " ").strip()
     cue = str(exercise.get("biomechanical_cue") or "").strip()
 
-    is_rear = muscle.lower() in _REAR_VIEW_MUSCLES or any(
-        k in name.lower() for k in ("row", "pulldown", "face pull", "rdl", "romanian deadlift", "calf", "tricep")
-    )
-    camera_angle = "fixed locked-off 3/4 REAR-SIDE view" if is_rear else "fixed locked-off 3/4 FRONT-SIDE view"
+    camera_angle = resolve_camera_angle(exercise, camera_override=camera_override)
     cue_clause = f" Form cue context: {cue}" if cue else ""
     extra_clause = f" Additional reviewer guidance: {reviewer_notes.strip()}" if reviewer_notes.strip() else ""
 
