@@ -58,7 +58,12 @@ export default function ActiveWorkoutBar() {
     return null;
   }
 
-  if (pathname === '/workout' || pathname === '/login' || pathname === '/onboarding') {
+  if (
+    pathname === '/workout' ||
+    pathname === '/login' ||
+    pathname === '/onboarding' ||
+    pathname.startsWith('/admin')
+  ) {
     return null;
   }
 

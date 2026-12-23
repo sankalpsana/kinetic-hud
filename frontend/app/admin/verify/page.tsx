@@ -866,6 +866,18 @@ export default function AdminVerifyPage() {
                     <p className="font-body text-body-sm text-on-surface-variant max-w-sm">
                       No exercises match the selected filter. Switch summary tiles above or add a new exercise.
                     </p>
+                    {statusTab === 'needs_review' && counts.needs_custom_gif > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStatusTab('needs_custom_gif');
+                          setShowMobileDetail(false);
+                        }}
+                        className="mt-2 min-h-[38px] px-4 rounded-lg bg-primary-container text-on-primary-container font-label text-label-sm hover:opacity-90"
+                      >
+                        View {counts.needs_custom_gif} Needs 3D GIF →
+                      </button>
+                    )}
                   </section>
                 )}
               </div>
