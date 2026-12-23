@@ -37,3 +37,31 @@ class AdminExerciseVerifyRequest(BaseModel):
 
 class AdminExerciseMergeRequest(BaseModel):
     merge_into_id: Optional[str] = Field(default=None, max_length=64)
+
+
+class AdminRegenerateVisualRequest(BaseModel):
+    reviewer_notes: Optional[str] = Field(default="", max_length=400)
+
+    @field_validator("reviewer_notes")
+    @classmethod
+    def clean_notes(cls, v: Optional[str]) -> str:
+        return sanitize_text(v, max_length=400)
+
+
+class AdminExerciseCreateRequest(BaseModel):
+    canonical_name: str = Field(..., min_length=2, max_length=120)
+    primary_muscle: str = Field(default="Chest", max_length=60)
+    movement_pattern: str = Field(default="Horizontal Press", max_length=60)
+    equipment_tag: str = Field(default="machine", max_length=64)
+    primary_split: str = Field(default="PUSH", max_length=10)
+    split_rotation: str = Field(default="A", max_length=4)
+    biomechanical_cue: str = Field(
+        default="Control 3-second eccentric and pause briefly in the deep lengthened stretch.",
+        max_length=500,
+    )
+    auto_generate_gif: bool = False
+
+    @field_validator("canonical_name", "biomechanical_cue")
+    @classmethod
+    def clean_create_text(cls, v: str) -> str:
+        return sanitize_text(v, max_length=500)

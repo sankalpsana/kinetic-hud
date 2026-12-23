@@ -2,8 +2,8 @@
 
 import type { PastSession, SummaryData } from '@/types/workout';
 
-const SESSIONS_PREFIX = 'kinetic_hud_sessions_p1:';
-const SUMMARY_PREFIX = 'kinetic_hud_last_summary:';
+const SESSIONS_PREFIX = 'lyftai_sessions_p1:';
+const SUMMARY_PREFIX = 'lyftai_last_summary:';
 const LEGACY_SUMMARY_KEY = 'last_workout_summary';
 
 export interface CachedSessionsPayload {

@@ -24,7 +24,7 @@ export interface ActiveWorkoutState {
 export const ACTIVE_WORKOUT_EVENT = 'kinetic:active-workout-changed';
 
 export function getActiveWorkoutStorageKey(userId: string): string {
-  return `kinetic_hud_active_workout_${userId}`;
+  return `lyftai_active_workout_${userId}`;
 }
 
 export function getActiveWorkout(userId?: string | null): ActiveWorkoutState | null {

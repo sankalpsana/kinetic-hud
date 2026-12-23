@@ -1,5 +1,5 @@
 ---
-name: Kinetic HUD
+name: LyftAI
 description: "A calm, high-contrast dark-first strength design system built for effortless mid-workout logging and progressive disclosure."
 colors:
   surface: '#0D1510'
@@ -127,7 +127,7 @@ motion:
 
 ## Overview
 
-Kinetic HUD is a calm, high-contrast dark-first strength companion built for effortless mid-workout logging and progressive disclosure. Deep charcoal-emerald surfaces (`#0D1510`) pair with vibrant mint-emerald primary actions (`#2EE59D` / `#78FFBD`) reserved strictly for the single most important action on screen.
+LyftAI is a calm, high-contrast dark-first strength companion built for effortless mid-workout logging and progressive disclosure. Deep charcoal-emerald surfaces (`#0D1510`) pair with vibrant mint-emerald primary actions (`#2EE59D` / `#78FFBD`) reserved strictly for the single most important action on screen.
 
 - **Audience:** Everyday lifters and strength athletes who want clear coaching guidance without wading through biomechanics jargon or cluttered controls.
 - **Design Style:** Dark-only tonal layering (`surface` → `surface-container-low` → `surface-container` → `surface-container-high`) with crisp `1px` `outline-variant` (`#3C4A41`) borders, generous touch targets (`>=44px`), and progressive disclosure.

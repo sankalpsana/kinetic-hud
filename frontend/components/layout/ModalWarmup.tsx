@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { api } from '@/lib/api';
 
-const WARMUP_KEY = 'kinetic_hud_modal_warmed';
+const WARMUP_KEY = 'lyftai_modal_warmed';
 
 export default function ModalWarmup() {
   useEffect(() => {

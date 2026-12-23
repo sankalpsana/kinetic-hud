@@ -49,6 +49,10 @@ function resolveApiUrl(path: string): string {
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const authHeaders = await getAuthHeaders();
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (isFormData) {
+    delete authHeaders['Content-Type'];
+  }
   const mergedHeaders = {
     ...authHeaders,
     ...(options.headers as Record<string, string> | undefined),
@@ -350,10 +354,51 @@ export const api = {
     }),
 
   // Admin / Reviewer Verification Portal
-  getReviewQueue: (status = 'auto_unverified,flagged') =>
-    apiRequest<{ exercises: AdminQueuedExercise[]; count: number }>(
-      `/api/admin/exercises?status=${encodeURIComponent(status)}`
-    ),
+  getReviewQueue: (status = 'auto_unverified,flagged', missingCustomGif = false) => {
+    const params = new URLSearchParams({ status });
+    if (missingCustomGif) params.set('missing_custom_gif', 'true');
+    return apiRequest<{ exercises: AdminQueuedExercise[]; count: number }>(
+      `/api/admin/exercises?${params.toString()}`
+    );
+  },
+  createAdminExercise: (payload: {
+    canonical_name: string;
+    primary_muscle: string;
+    movement_pattern: string;
+    equipment_tag: string;
+    primary_split: string;
+    split_rotation: string;
+    biomechanical_cue: string;
+    auto_generate_gif: boolean;
+  }) =>
+    apiRequest<{ success: boolean; exercise: AdminQueuedExercise }>('/api/admin/exercises', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  uploadExerciseVisual: (exerciseId: string, formData: FormData) =>
+    apiRequest<{
+      success: boolean;
+      gif_url: string;
+      poster_image_url: string;
+      gif_size_kb: number;
+      top_bg_mse?: number | null;
+      exercise: AdminQueuedExercise;
+    }>(`/api/admin/exercises/${exerciseId}/upload-visual`, {
+      method: 'POST',
+      body: formData,
+    }),
+  regenerateExerciseVisual: (exerciseId: string, reviewer_notes = '') =>
+    apiRequest<{
+      success: boolean;
+      gif_url?: string;
+      poster_image_url?: string;
+      gif_size_kb?: number;
+      top_bg_mse?: number;
+      exercise: AdminQueuedExercise;
+    }>(`/api/admin/exercises/${exerciseId}/regenerate-visual`, {
+      method: 'POST',
+      body: JSON.stringify({ reviewer_notes }),
+    }),
   searchGifCatalog: (q: string, muscle = '', limit = 12) =>
     apiRequest<{ results: CandidateGifOption[]; count: number }>(
       `/api/admin/catalog-search?q=${encodeURIComponent(q)}&muscle=${encodeURIComponent(muscle)}&limit=${limit}`

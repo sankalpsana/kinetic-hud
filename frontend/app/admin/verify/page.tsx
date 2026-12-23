@@ -15,29 +15,48 @@ export default function AdminVerifyPage() {
   const { user, authLoading } = useSupabaseAuth(true);
 
   const [statusFilter, setStatusFilter] = useState<string>('auto_unverified,flagged');
+  const [missingCustomOnly, setMissingCustomOnly] = useState<boolean>(false);
   const [queue, setQueue] = useState<AdminQueuedExercise[]>([]);
   const [allExercises, setAllExercises] = useState<CanonicalExerciseOption[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [accessDenied, setAccessDenied] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Per-card editing state
+  // New exercise drawer state
+  const [showAddForm, setShowAddForm] = useState<boolean>(false);
+  const [creatingEx, setCreatingEx] = useState<boolean>(false);
+  const [newEx, setNewEx] = useState({
+    canonical_name: '',
+    primary_muscle: 'Chest',
+    movement_pattern: 'Horizontal Press',
+    equipment_tag: 'machine',
+    primary_split: 'PUSH',
+    split_rotation: 'A',
+    biomechanical_cue: 'Control 3-second eccentric and pause briefly in the deep lengthened stretch.',
+    auto_generate_gif: true,
+  });
+
+  // Per-card editing & upload state
   const [selectedGifs, setSelectedGifs] = useState<Record<string, string>>({});
   const [editedCues, setEditedCues] = useState<Record<string, string>>({});
   const [catalogSearch, setCatalogSearch] = useState<Record<string, string>>({});
   const [catalogResults, setCatalogResults] = useState<Record<string, CandidateGifOption[]>>({});
   const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
+  const [regenNotes, setRegenNotes] = useState<Record<string, string>>({});
+  const [pendingFrames, setPendingFrames] = useState<Record<string, { f1?: File; f2?: File }>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3500);
+    setTimeout(() => setToast(null), 4000);
   };
 
   const loadQueue = useCallback(async () => {
     try {
-      const queueRes = await api.getReviewQueue(statusFilter);
-      const exRes = await api.listExercises();
+      const [queueRes, exRes] = await Promise.all([
+        api.getReviewQueue(statusFilter, missingCustomOnly),
+        api.listExercises(),
+      ]);
       const items = queueRes.exercises || [];
       setQueue(items);
       setAllExercises(exRes.exercises || []);
@@ -60,7 +79,7 @@ export default function AdminVerifyPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, missingCustomOnly]);
 
   useEffect(() => {
     if (authLoading || !user) return;
@@ -102,6 +121,96 @@ export default function AdminVerifyPage() {
       showToast('Failed to verify exercise.');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleUploadSingleGif = async (ex: AdminQueuedExercise, file: File | undefined) => {
+    if (!file) return;
+    setBusyId(ex.id);
+    try {
+      const fd = new FormData();
+      fd.append('gif_file', file);
+      fd.append('verify_now', 'true');
+      if (editedCues[ex.id]?.trim()) fd.append('biomechanical_cue', editedCues[ex.id].trim());
+      const res = await api.uploadExerciseVisual(ex.id, fd);
+      setSelectedGifs((p) => ({ ...p, [ex.id]: res.gif_url }));
+      if (missingCustomOnly || statusFilter === 'auto_unverified,flagged') {
+        setQueue((prev) => prev.filter((item) => item.id !== ex.id));
+      } else {
+        setQueue((prev) => prev.map((item) => (item.id === ex.id ? res.exercise : item)));
+      }
+      showToast(`Uploaded "${ex.canonical_name}" (${res.gif_size_kb} KB) to Supabase Storage.`);
+    } catch (err) {
+      console.error('GIF upload failed:', err);
+      showToast(err instanceof Error ? err.message : 'Failed to upload GIF.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUploadFramePair = async (ex: AdminQueuedExercise) => {
+    const pair = pendingFrames[ex.id];
+    if (!pair?.f1 || !pair?.f2) return;
+    setBusyId(ex.id);
+    try {
+      const fd = new FormData();
+      fd.append('frame_1', pair.f1);
+      fd.append('frame_2', pair.f2);
+      fd.append('verify_now', 'true');
+      if (editedCues[ex.id]?.trim()) fd.append('biomechanical_cue', editedCues[ex.id].trim());
+      const res = await api.uploadExerciseVisual(ex.id, fd);
+      setSelectedGifs((p) => ({ ...p, [ex.id]: res.gif_url }));
+      setPendingFrames((p) => ({ ...p, [ex.id]: {} }));
+      if (missingCustomOnly || statusFilter === 'auto_unverified,flagged') {
+        setQueue((prev) => prev.filter((item) => item.id !== ex.id));
+      } else {
+        setQueue((prev) => prev.map((item) => (item.id === ex.id ? res.exercise : item)));
+      }
+      showToast(`Stitched & uploaded "${ex.canonical_name}" (${res.gif_size_kb} KB) to Supabase.`);
+    } catch (err) {
+      console.error('Frame pair stitch/upload failed:', err);
+      showToast(err instanceof Error ? err.message : 'Failed to stitch frames.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRegenerateVisual = async (ex: AdminQueuedExercise) => {
+    setBusyId(ex.id);
+    try {
+      const res = await api.regenerateExerciseVisual(ex.id, regenNotes[ex.id] || '');
+      if (res.gif_url) {
+        setSelectedGifs((p) => ({ ...p, [ex.id]: res.gif_url as string }));
+      }
+      setQueue((prev) => prev.map((item) => (item.id === ex.id ? res.exercise : item)));
+      showToast(`Regenerated 3D GIF for "${ex.canonical_name}" (${res.gif_size_kb ?? '?'} KB).`);
+    } catch (err) {
+      console.error('Regenerate visual failed:', err);
+      showToast(err instanceof Error ? err.message : 'Gemini visual regeneration failed.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCreateExercise = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newEx.canonical_name.trim() || creatingEx) return;
+    setCreatingEx(true);
+    try {
+      const res = await api.createAdminExercise(newEx);
+      setShowAddForm(false);
+      setNewEx((prev) => ({ ...prev, canonical_name: '' }));
+      showToast(
+        newEx.auto_generate_gif
+          ? `Added "${res.exercise.canonical_name}" — Gemini 3D GIF generating in background.`
+          : `Added "${res.exercise.canonical_name}" — upload its GIF below.`
+      );
+      await loadQueue();
+    } catch (err) {
+      console.error('Create exercise failed:', err);
+      showToast(err instanceof Error ? err.message : 'Failed to add exercise.');
+    } finally {
+      setCreatingEx(false);
     }
   };
 
@@ -167,27 +276,138 @@ export default function AdminVerifyPage() {
               </p>
             </div>
 
-            {/* Filter Pills */}
-            <div className="flex gap-gutter-xs overflow-x-auto pb-1">
-              {[
-                { key: 'auto_unverified,flagged', label: 'Pending + Flagged' },
-                { key: 'auto_unverified', label: 'AI Unverified' },
-                { key: 'flagged', label: 'Flagged' },
-                { key: 'verified', label: 'Verified' },
-              ].map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.key)}
-                  className={`min-h-[34px] px-gutter-md rounded-full font-label text-label-sm whitespace-nowrap border transition-colors ${
-                    statusFilter === tab.key
-                      ? 'bg-secondary-container text-on-secondary-container border-primary'
-                      : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:text-on-surface'
-                  }`}
+            {/* Filter Pills + Add Exercise Toggle */}
+            <div className="flex flex-col gap-gutter-sm">
+              <div className="flex gap-gutter-xs overflow-x-auto pb-1">
+                {[
+                  { key: 'auto_unverified,flagged', missing: false, label: 'Pending + Flagged' },
+                  { key: 'all', missing: true, label: 'Needs Custom GIF' },
+                  { key: 'verified', missing: false, label: 'Verified' },
+                  { key: 'all', missing: false, label: 'All' },
+                ].map((tab) => {
+                  const active = statusFilter === tab.key && missingCustomOnly === tab.missing;
+                  return (
+                    <button
+                      key={`${tab.key}-${tab.missing}`}
+                      type="button"
+                      onClick={() => {
+                        setLoading(true);
+                        setStatusFilter(tab.key);
+                        setMissingCustomOnly(tab.missing);
+                      }}
+                      className={`min-h-[34px] px-gutter-md rounded-full font-label text-label-sm whitespace-nowrap border transition-colors ${
+                        active
+                          ? 'bg-secondary-container text-on-secondary-container border-primary'
+                          : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:text-on-surface'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowAddForm((v) => !v)}
+                className="self-start min-h-[36px] px-gutter-md rounded-md bg-surface-container-high border border-outline-variant text-primary font-label text-label-sm inline-flex items-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {showAddForm ? 'close' : 'add'}
+                </span>
+                <span>{showAddForm ? 'Cancel' : 'Add New Exercise'}</span>
+              </button>
+
+              {showAddForm && (
+                <form
+                  onSubmit={handleCreateExercise}
+                  className="bg-surface-container border border-outline-variant rounded-lg p-gutter-md flex flex-col gap-gutter-sm"
                 >
-                  {tab.label}
-                </button>
-              ))}
+                  <input
+                    type="text"
+                    required
+                    placeholder="Exercise name (e.g., Pendulum Squat)"
+                    value={newEx.canonical_name}
+                    onChange={(e) => setNewEx((p) => ({ ...p, canonical_name: e.target.value }))}
+                    className="min-h-[40px] px-gutter-md rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+                  />
+                  <div className="grid grid-cols-2 gap-gutter-sm">
+                    <select
+                      value={newEx.primary_split}
+                      onChange={(e) => setNewEx((p) => ({ ...p, primary_split: e.target.value }))}
+                      className="min-h-[38px] px-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+                    >
+                      <option value="PUSH">PUSH</option>
+                      <option value="PULL">PULL</option>
+                      <option value="LEGS">LEGS</option>
+                    </select>
+                    <select
+                      value={newEx.primary_muscle}
+                      onChange={(e) => setNewEx((p) => ({ ...p, primary_muscle: e.target.value }))}
+                      className="min-h-[38px] px-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+                    >
+                      {[
+                        'Chest',
+                        'Upper Chest',
+                        'Lats',
+                        'Upper Back',
+                        'Traps',
+                        'Shoulders',
+                        'Rear Delts',
+                        'Biceps',
+                        'Triceps',
+                        'Quadriceps',
+                        'Hamstrings',
+                        'Glutes',
+                        'Adductors',
+                        'Calves',
+                        'Abs',
+                      ].map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-gutter-sm">
+                    <input
+                      type="text"
+                      placeholder="equipment_tag (machine)"
+                      value={newEx.equipment_tag}
+                      onChange={(e) => setNewEx((p) => ({ ...p, equipment_tag: e.target.value }))}
+                      className="min-h-[38px] px-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Pattern (Squat, Hinge...)"
+                      value={newEx.movement_pattern}
+                      onChange={(e) => setNewEx((p) => ({ ...p, movement_pattern: e.target.value }))}
+                      className="min-h-[38px] px-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface"
+                    />
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={newEx.biomechanical_cue}
+                    onChange={(e) => setNewEx((p) => ({ ...p, biomechanical_cue: e.target.value }))}
+                    className="p-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-body-sm text-on-surface resize-none"
+                  />
+                  <label className="flex items-center gap-2 text-body-sm text-on-surface-variant">
+                    <input
+                      type="checkbox"
+                      checked={newEx.auto_generate_gif}
+                      onChange={(e) => setNewEx((p) => ({ ...p, auto_generate_gif: e.target.checked }))}
+                    />
+                    <span>Auto-generate 3D GIF with Gemini in background</span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={creatingEx}
+                    className="min-h-[42px] rounded-md bg-primary-container text-on-primary-container font-label text-label-md disabled:opacity-50"
+                  >
+                    {creatingEx ? 'Saving...' : 'Create Exercise'}
+                  </button>
+                </form>
+              )}
             </div>
 
             {toast && (
@@ -300,6 +520,92 @@ export default function AdminVerifyPage() {
                         </div>
                       </div>
                     )}
+
+                    {/* Custom Supabase Storage Upload & Gemini 3D Regeneration */}
+                    <div className="p-gutter-md rounded-md bg-surface-container-low border border-outline-variant flex flex-col gap-gutter-sm">
+                      <span className="font-label text-label-sm text-primary uppercase">
+                        Upload to Supabase Storage
+                      </span>
+
+                      {/* Option A: Direct GIF upload */}
+                      <label className="flex items-center justify-between gap-2 min-h-[38px] px-gutter-md rounded-md bg-surface-container border border-outline-variant text-body-sm text-on-surface cursor-pointer hover:border-primary/60">
+                        <span>Upload finished .gif</span>
+                        <span className="font-label text-label-sm text-primary">Choose GIF</span>
+                        <input
+                          type="file"
+                          accept="image/gif"
+                          disabled={busyId === ex.id}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            void handleUploadSingleGif(ex, f);
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+
+                      {/* Option B: 2-frame stitch upload */}
+                      <div className="flex flex-col gap-gutter-xs pt-1 border-t border-outline-variant/60">
+                        <span className="font-body text-[12px] text-on-surface-variant">
+                          Or upload Start + Peak frames (auto-stitches 960×540 GIF):
+                        </span>
+                        <div className="grid grid-cols-2 gap-gutter-xs">
+                          <label className="min-h-[36px] px-2 rounded-md bg-surface-container border border-outline-variant text-[12px] text-on-surface-variant flex items-center justify-center cursor-pointer truncate">
+                            {pendingFrames[ex.id]?.f1 ? pendingFrames[ex.id]?.f1?.name : '1. Start frame'}
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) setPendingFrames((p) => ({ ...p, [ex.id]: { ...p[ex.id], f1: f } }));
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                          <label className="min-h-[36px] px-2 rounded-md bg-surface-container border border-outline-variant text-[12px] text-on-surface-variant flex items-center justify-center cursor-pointer truncate">
+                            {pendingFrames[ex.id]?.f2 ? pendingFrames[ex.id]?.f2?.name : '2. Peak frame'}
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) setPendingFrames((p) => ({ ...p, [ex.id]: { ...p[ex.id], f2: f } }));
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                        {pendingFrames[ex.id]?.f1 && pendingFrames[ex.id]?.f2 && (
+                          <button
+                            type="button"
+                            disabled={busyId === ex.id}
+                            onClick={() => handleUploadFramePair(ex)}
+                            className="min-h-[38px] rounded-md bg-secondary-container text-on-secondary-container font-label text-label-sm"
+                          >
+                            {busyId === ex.id ? 'Stitching & Uploading...' : 'Stitch & Upload Pair'}
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Option C: Regenerate with Gemini */}
+                      <div className="flex gap-gutter-xs pt-1 border-t border-outline-variant/60">
+                        <input
+                          type="text"
+                          value={regenNotes[ex.id] ?? ''}
+                          onChange={(e) => setRegenNotes((p) => ({ ...p, [ex.id]: e.target.value }))}
+                          placeholder="Optional camera/cue note..."
+                          className="flex-1 min-h-[38px] px-gutter-sm rounded-md bg-surface-container border border-outline-variant text-[12px] text-on-surface"
+                        />
+                        <button
+                          type="button"
+                          disabled={busyId === ex.id}
+                          onClick={() => handleRegenerateVisual(ex)}
+                          className="min-h-[38px] px-gutter-md rounded-md bg-surface-container-high border border-outline-variant text-primary font-label text-label-sm whitespace-nowrap disabled:opacity-50"
+                        >
+                          {busyId === ex.id ? 'Working...' : 'Regen 3D GIF'}
+                        </button>
+                      </div>
+                    </div>
 
                     {/* Search Grounded Catalog or Custom URL */}
                     <div className="flex gap-gutter-sm">

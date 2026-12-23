@@ -16,6 +16,7 @@ load_dotenv(BASE_DIR / ".env")
 
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_FAST_MODEL = os.environ.get("GEMINI_FAST_MODEL", GEMINI_MODEL)
+GEMINI_IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-nano-banana-3")
 
 _request_gemini_key: ContextVar[Optional[str]] = ContextVar("request_gemini_key", default=None)
 _using_personal_gemini_key: ContextVar[bool] = ContextVar("using_personal_gemini_key", default=False)

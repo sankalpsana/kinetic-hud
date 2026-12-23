@@ -1,6 +1,6 @@
 'use client';
 
-const READINESS_PREFIX = 'kinetic_hud_readiness:';
+const READINESS_PREFIX = 'lyftai_readiness:';
 
 export const SPLIT_CYCLE = [
   'PULL_A',

@@ -18,7 +18,7 @@ import { invalidateCachedSessions, setCachedSummary } from '@/lib/summaryCache';
 import { setCachedReadinessFromLatestSession } from '@/lib/readinessCache';
 import type { CompletedSet, ExerciseItem, SessionSwapItem } from '@/types/workout';
 
-const AUTO_REST_KEY = 'kinetic_hud_auto_rest';
+const AUTO_REST_KEY = 'lyftai_auto_rest';
 
 function parseDefaultReps(targetReps?: string): number {
   if (!targetReps) return 10;

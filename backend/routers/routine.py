@@ -1,10 +1,10 @@
 """Routine generation, text-plan translation, exercise matching, logging, and GIF flagging."""
 
 import time
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
 from auth import AuthenticatedUser, get_current_ai_user, get_current_user, resolve_user_key_status
-from config import get_supabase
+from config import get_gemini_key, get_supabase, has_gemini_key
 from schemas.routine import (
     FlagExerciseRequest,
     MediatorMatchRequest,
@@ -26,6 +26,7 @@ from services.progression import (
     recompute_user_exercise_weights,
 )
 from services.security import check_ai_rate_limit, sanitize_text
+from services.visual_generator import _safe_background_generate
 
 router = APIRouter(tags=["routine"])
 
@@ -67,6 +68,7 @@ def list_exercises(user: AuthenticatedUser = Depends(get_current_user)):
 @router.post("/api/routine/generate", response_model=RoutineGenerateResponse)
 async def generate_routine(
     req: RoutineGenerateRequest,
+    background_tasks: BackgroundTasks,
     user: AuthenticatedUser = Depends(get_current_ai_user),
 ):
     """Personalized Gemini Coach workout generator scoped to the authenticated user."""
@@ -78,12 +80,15 @@ async def generate_routine(
         per_day=120,
         supabase=supabase,
     )
-    return await generate_personalized_routine(supabase=supabase, user_id=user.user_id, req=req)
+    resp = await generate_personalized_routine(supabase=supabase, user_id=user.user_id, req=req)
+    _queue_synthesized_visuals(background_tasks, supabase, resp.exercises)
+    return resp
 
 
 @router.post("/api/routine/translate", response_model=RoutineGenerateResponse)
 async def translate_routine(
     req: RoutineTranslateRequest,
+    background_tasks: BackgroundTasks,
     user: AuthenticatedUser = Depends(get_current_ai_user),
 ):
     """Parse pasted workout plan text and translate via Match-or-Create into visual workout cards."""
@@ -95,7 +100,7 @@ async def translate_routine(
         per_day=120,
         supabase=supabase,
     )
-    return await translate_raw_plan(
+    resp = await translate_raw_plan(
         supabase=supabase,
         user_id=user.user_id,
         plan_text=req.plan_text,
@@ -103,11 +108,33 @@ async def translate_routine(
         energy_score=req.energy_score or 4,
         soreness_text=req.soreness_text or "",
     )
+    _queue_synthesized_visuals(background_tasks, supabase, resp.exercises)
+    return resp
+
+
+def _queue_synthesized_visuals(background_tasks: BackgroundTasks, supabase, exercises) -> None:
+    """Queue non-blocking 3D GIF generation for newly AI-synthesized exercises."""
+    if not has_gemini_key():
+        return
+    captured_key = get_gemini_key()
+    for ex in exercises or []:
+        if getattr(ex, "match_source", None) == "ai_synthesized" and getattr(ex, "exercise_id", None):
+            payload = {
+                "id": ex.exercise_id,
+                "canonical_name": ex.name,
+                "primary_muscle": ex.primary_muscle,
+                "movement_pattern": ex.movement_pattern,
+                "equipment_tag": ex.equipment_tag,
+                "biomechanical_cue": ex.biomechanical_cue,
+                "gif_url": ex.gif_url,
+            }
+            background_tasks.add_task(_safe_background_generate, supabase, payload, captured_key)
 
 
 @router.post("/api/routine/match", response_model=MediatorMatchResponse)
 async def match_exercise(
     req: MediatorMatchRequest,
+    background_tasks: BackgroundTasks,
     user: AuthenticatedUser = Depends(get_current_ai_user),
 ):
     """Match-or-Create Mediator: alias cache -> >=0.8 semantic match -> synthesize new exercise + Vision GIF."""
@@ -129,6 +156,8 @@ async def match_exercise(
         query=clean_query,
         allow_create=req.allow_create,
     )
+    if source == "ai_synthesized" and matched_row.get("id") and has_gemini_key():
+        background_tasks.add_task(_safe_background_generate, supabase, dict(matched_row), get_gemini_key())
     canonical_id = str(matched_row.get("id") or "")
     last_weight_kg = None
     if "-" in canonical_id:

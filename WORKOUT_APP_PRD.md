@@ -1,8 +1,8 @@
 # Adaptive Hypertrophy & Auto-Regulation Workout App — Master PRD
 
-**Version:** 5.0 (Kinetic HUD Overhaul & Personalized Gemini Coach)  
+**Version:** 5.0 (LyftAI Overhaul & Personalized Gemini Coach)  
 **Target Stack:** Next.js 16 (Vercel) + Thin API Proxy -> FastAPI v5.0.0 on Modal -> Supabase (Auth + PostgreSQL/RLS) + Google Gemini (`gemini-3.5-flash-lite`)  
-**UI Concept:** "Kinetic HUD" — Industrial Telemetry Dark-Mode Cockpit  
+**UI Concept:** "LyftAI" — Industrial Telemetry Dark-Mode Cockpit  
 
 ---
 
@@ -17,7 +17,7 @@ It integrates end-to-end personalization across database, backend, and UI:
 
 ---
 
-## 2. Visual Design System & Color Tokens ("Kinetic HUD")
+## 2. Visual Design System & Color Tokens ("LyftAI")
 
 ### 2.1 Color Palette (`frontend/app/globals.css`)
 - **Canvas Background (`--surface`):** `#0f131c` (deep slate cockpit base)
@@ -71,7 +71,7 @@ It integrates end-to-end personalization across database, backend, and UI:
   - `NavigationDock` is hidden on `/login` and during **Stage 2 (`stage === 'active'`)** of `/workout` so athletes cannot accidentally tap away mid-set.
   - `/admin/verify` (Human Visual Reviewer Portal) is omitted from the athlete dock and protected server-side via `require_reviewer`.
 - **Floating `ActiveWorkoutBar` (`frontend/components/layout/ActiveWorkoutBar.tsx`):**
-  - Rendered above `NavigationDock` whenever `kinetic_hud_active_workout_${userId}` contains a staged or active workout and the current route is not `/workout` or `/login`.
+  - Rendered above `NavigationDock` whenever `lyftai_active_workout_${userId}` contains a staged or active workout and the current route is not `/workout` or `/login`.
   - Displays `Workout in Progress • <splitName> (Ex X/Y • Z sets)` with **`Resume →`** (navigates to `/workout` without re-calling Gemini) and **`Discard`** (with confirmation).
 
 ---
@@ -99,7 +99,7 @@ It integrates end-to-end personalization across database, backend, and UI:
      - Free-form natural-language **Soreness & Joint Fatigue** `<textarea>` (`e.g., "Lower back tight from deadlifts, right shoulder clicks on overhead press"`) with one-tap quick-append tags (`+ Lower Back`, `+ Right Shoulder`, `+ Knees / Patella`, `+ Elbows`, `+ Biceps Tendon`, `+ Tight Hamstrings`, `+ Groin / Adductors`).
      - Live Auto-Regulation Preview banner summarizing expected volume/soreness adjustments.
   2. **Translate Mode (`translate`):**
-     - Paste or type any custom text workout routine (stored transiently in `sessionStorage` key `custom_plan_translate`) to convert directly into visual Kinetic HUD cards via `/api/routine/translate`.
+     - Paste or type any custom text workout routine (stored transiently in `sessionStorage` key `custom_plan_translate`) to convert directly into visual LyftAI cards via `/api/routine/translate`.
 - **Active Session Conflict Guard:** Checks `getActiveWorkout(user.id)` before launching so the athlete explicitly confirms before overwriting an unfinished workout.
 
 ### 4.3 Live Workout Cockpit (`/workout`)
@@ -116,7 +116,7 @@ It integrates end-to-end personalization across database, backend, and UI:
 
 ### 4.4 Gear Inventory (`/equipment`)
 - Categorized into strictly typed sections (`EquipmentCategorySection.tsx`): `free_weights`, `cables`, `machines`, and `accessories`.
-- Syncs via `GET/POST /api/equipment` and `POST /api/equipment/toggle` alongside a user-scoped `localStorage` cache (`kinetic_hud_equipment_${userId}`), without dual-writing directly from the browser to Supabase.
+- Syncs via `GET/POST /api/equipment` and `POST /api/equipment/toggle` alongside a user-scoped `localStorage` cache (`lyftai_equipment_${userId}`), without dual-writing directly from the browser to Supabase.
 - Supports quick gym profile presets (`Commercial`, `Home`, `Hotel`), manual custom gear entry, and **Visual Machine Disambiguation** (`MachineDisambiguateModal.tsx` calling `POST /api/equipment/search-disambiguate`): returns 2–4 machine variants with grounded thumbnail GIFs, resistance curve descriptions, common gym brands, and fallback equivalents.
 
 ### 4.5 Logbook & Post-Workout Recap (`/summary`)

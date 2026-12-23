@@ -89,6 +89,7 @@ modal_image = (
         "httpx>=0.27.0",
         "cryptography>=43.0.0",
         "PyJWT[crypto]>=2.8.0",
+        "python-multipart>=0.0.9",
     )
     .env({"PYTHONPATH": "/root/backend"})
     .add_local_dir(

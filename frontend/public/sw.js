@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kinetic-hud-cache-v4';
+const CACHE_NAME = 'lyftai-cache-v1';
 const PRECACHE_URLS = [
   '/manifest.json',
   '/logo.png',

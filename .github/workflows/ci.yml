@@ -1,4 +1,4 @@
-name: Kinetic HUD CI & Dual Deployment
+name: LyftAI CI & Dual Deployment
 
 on:
   push:

@@ -1,4 +1,4 @@
-# Kinetic HUD — Adaptive Hypertrophy Engine
+# LyftAI — Adaptive Hypertrophy Engine
 
 [![Live App](https://img.shields.io/badge/Live-kinetic--hud.vercel.app-4edea3?style=flat-square&logo=vercel&logoColor=0f131c)](https://kinetic-hud.vercel.app)
 [![Next.js](https://img.shields.io/badge/Next.js-16.5.1-0f131c?style=flat-square&logo=nextdotjs)](https://nextjs.org/)
@@ -6,7 +6,7 @@
 [![Modal](https://img.shields.io/badge/Serverless-Modal-ffb95f?style=flat-square)](https://modal.com/)
 [![Supabase](https://img.shields.io/badge/Supabase-Auth%20%2B%20RLS-3ecf8e?style=flat-square&logo=supabase)](https://supabase.com/)
 
-**Kinetic HUD** is a multi-tenant adaptive hypertrophy coaching platform, custom workout plan translator, and real-time training cockpit built around evidence-based biomechanics (lengthened stretch bias, stability-tiered movement selection, strict split hygiene, and Double Progression telemetry).
+**LyftAI** is a multi-tenant adaptive hypertrophy coaching platform, custom workout plan translator, and real-time training cockpit built around evidence-based biomechanics (lengthened stretch bias, stability-tiered movement selection, strict split hygiene, and Double Progression telemetry).
 
 ---
 
@@ -68,7 +68,7 @@ FastAPI v5.0.0 on Modal (backend/app.py -> kinetic-hud-api)
 ```text
 .
 ├── .github/workflows/ci.yml            # Frontend build/lint + path-filtered Modal backend deploy
-├── DESIGN.md                           # Kinetic HUD design tokens & typography scale
+├── DESIGN.md                           # LyftAI design tokens & typography scale
 ├── WORKOUT_APP_PRD.md                  # Full v5.0 product & engineering specification
 ├── package.json                        # Root npm workspace ("frontend")
 ├── vercel.json                         # Canonical Vercel build & install configuration

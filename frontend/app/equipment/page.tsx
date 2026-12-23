@@ -37,7 +37,7 @@ export default function EquipmentPage() {
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
-  const cacheKey = user ? `kinetic_hud_equipment_${user.id}` : 'kinetic_hud_equipment';
+  const cacheKey = user ? `lyftai_equipment_${user.id}` : 'lyftai_equipment';
 
   useEffect(() => {
     if (authLoading || !user) return;

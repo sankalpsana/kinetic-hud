@@ -1745,6 +1745,159 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertEqual(jwt_ctx.exception.status_code, 401)
         self.assertEqual(jwt_ctx.exception.detail, "Invalid or expired token")
 
+    def test_visual_generator_stitch_upload_and_admin_endpoints(self):
+        import io
+        from unittest.mock import patch
+        from PIL import Image
+        from services.visual_generator import (
+            build_exercise_frame_prompts,
+            extract_gif_poster,
+            generate_and_store_exercise_visual,
+            stitch_two_frames_to_gif,
+        )
+
+        # Build two real tiny PNG images via Pillow
+        def _make_png_bytes(rgb):
+            buf = io.BytesIO()
+            Image.new("RGB", (64, 36), rgb).save(buf, format="PNG")
+            return buf.getvalue()
+
+        f1 = _make_png_bytes((14, 17, 22))
+        f2 = _make_png_bytes((16, 185, 129))
+        gif_bytes, poster_bytes, mse = stitch_two_frames_to_gif(f1, f2, size=(160, 90))
+        self.assertTrue(gif_bytes.startswith(b"GIF"))
+        self.assertGreater(len(poster_bytes), 100)
+        self.assertGreater(mse, 0)
+        extracted_poster = extract_gif_poster(gif_bytes, size=(160, 90))
+        self.assertGreater(len(extracted_poster), 100)
+
+        p1, p2 = build_exercise_frame_prompts(
+            {
+                "canonical_name": "Barbell Romanian Deadlift (RDL)",
+                "primary_muscle": "Hamstrings",
+                "movement_pattern": "Hinge",
+                "equipment_tag": "barbell",
+                "biomechanical_cue": "Push hips straight back.",
+            },
+            reviewer_notes="Keep spine neutral",
+        )
+        self.assertIn("REAR-SIDE", p1)
+        self.assertIn("Keep spine neutral", p2)
+
+        uploaded_paths = []
+        updated_ex_rows = []
+
+        def fake_table(name: str):
+            tbl = MagicMock()
+            if name == "exercises":
+                tbl.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = {
+                    "id": "ex-test-1",
+                    "canonical_name": "Pendulum Squat",
+                    "primary_muscle": "Quadriceps",
+                    "movement_pattern": "Squat",
+                    "equipment_tag": "machine",
+                    "gif_url": "",
+                    "candidate_gifs": [],
+                }
+                def cap_update(payload):
+                    updated_ex_rows.append(payload)
+                    u = MagicMock()
+                    u.eq.return_value.execute.return_value.data = [{"id": "ex-test-1", **payload}]
+                    return u
+                tbl.update.side_effect = cap_update
+            return tbl
+
+        bucket_mock = MagicMock()
+        bucket_mock.upload.side_effect = lambda path, file, file_options=None: uploaded_paths.append(path)
+        bucket_mock.get_public_url.side_effect = lambda path: f"https://cuknlybldgmxoqejytyf.supabase.co/storage/v1/object/public/exercise-media/{path}"
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table
+        mock_sb.storage.from_.return_value = bucket_mock
+
+        # Test full generate_and_store_exercise_visual with mocked Gemini frame bytes
+        with patch("services.visual_generator.generate_two_frames_with_gemini", return_value=(f1, f2)):
+            res = generate_and_store_exercise_visual(
+                mock_sb,
+                {
+                    "id": "ex-test-1",
+                    "canonical_name": "Pendulum Squat",
+                    "primary_muscle": "Quadriceps",
+                    "movement_pattern": "Squat",
+                    "equipment_tag": "machine",
+                    "gif_url": "",
+                },
+            )
+        self.assertFalse(res["skipped"])
+        self.assertIn("ex-test-1/demo.gif", uploaded_paths)
+        self.assertIn("ex-test-1/poster.jpg", uploaded_paths)
+        self.assertIn("https://cuknlybldgmxoqejytyf.supabase.co/storage/v1/object/public/exercise-media/ex-test-1/demo.gif", res["gif_url"])
+
+        # Test multipart upload-visual endpoint (2-frame stitch) & regenerate-visual endpoint as reviewer
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="rev-1", email="rev@example.com", role="reviewer"
+        )
+        client = TestClient(web_app)
+        with patch("routers.admin.get_supabase", return_value=mock_sb):
+            up_resp = client.post(
+                "/api/admin/exercises/ex-test-1/upload-visual",
+                files={
+                    "frame_1": ("f1.png", f1, "image/png"),
+                    "frame_2": ("f2.png", f2, "image/png"),
+                },
+                data={"verify_now": "true", "biomechanical_cue": "Sit deep into the bottom stretch."},
+            )
+        self.assertEqual(up_resp.status_code, 200)
+        self.assertTrue(up_resp.json()["success"])
+        self.assertEqual(updated_ex_rows[-1]["verification_status"], "verified")
+
+        with (
+            patch("routers.admin.get_supabase", return_value=mock_sb),
+            patch("routers.admin.resolve_user_key_status"),
+            patch("routers.admin.has_gemini_key", return_value=True),
+            patch("routers.admin.get_gemini_key", return_value="fake-key"),
+            patch("services.visual_generator.generate_two_frames_with_gemini", return_value=(f1, f2)),
+        ):
+            reg_resp = client.post(
+                "/api/admin/exercises/ex-test-1/regenerate-visual",
+                json={"reviewer_notes": "Show side angle"},
+            )
+        self.assertEqual(reg_resp.status_code, 200)
+        self.assertTrue(reg_resp.json()["success"])
+
+    def test_routine_match_queues_background_visual_on_ai_synthesized(self):
+        from unittest.mock import patch
+
+        mock_sb = MagicMock()
+        mock_sb.table.return_value.select.return_value.eq.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = None
+        mock_sb.table.return_value.select.return_value.eq.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+
+        web_app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+            user_id="ath-1", email="ath@example.com", role="athlete"
+        )
+        client = TestClient(web_app)
+        synth_row = {
+            "id": "00000000-0000-0000-0000-000000009999",
+            "canonical_name": "Pendulum Squat",
+            "primary_muscle": "Quadriceps",
+            "movement_pattern": "Squat",
+            "equipment_tag": "machine",
+            "gif_url": "",
+        }
+        with (
+            patch("auth.resolve_user_key_status", return_value=MagicMock(has_personal_gemini_key=False, gemini_key_last4=None)),
+            patch("routers.routine.get_supabase", return_value=mock_sb),
+            patch("routers.routine.check_ai_rate_limit"),
+            patch("routers.routine.resolve_single_exercise", return_value=(synth_row, "ai_synthesized")),
+            patch("routers.routine.has_gemini_key", return_value=True),
+            patch("routers.routine.get_gemini_key", return_value="fake-key"),
+            patch("routers.routine._safe_background_generate") as mock_bg,
+        ):
+            resp = client.post("/api/routine/match", json={"query": "Pendulum Squat", "allow_create": True})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["source"], "ai_synthesized")
+        mock_bg.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
