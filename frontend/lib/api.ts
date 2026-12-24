@@ -50,7 +50,11 @@ function resolveApiUrl(path: string): string {
   return path;
 }
 
-export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {},
+  config: { requireDirectForLargeUpload?: boolean } = {}
+): Promise<T> {
   const authHeaders = await getAuthHeaders();
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   if (isFormData) {
@@ -67,11 +71,20 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     cache: 'no-store',
   };
 
-  const targetUrl = resolveApiUrl(path);
+  const targetUrl =
+    config.requireDirectForLargeUpload && DIRECT_API_BASE && path.startsWith('/api/')
+      ? `${DIRECT_API_BASE}${path}`
+      : resolveApiUrl(path);
   let res: Response;
   try {
     res = await fetch(targetUrl, fetchInit);
   } catch (err) {
+    if (config.requireDirectForLargeUpload && targetUrl !== path) {
+      throw new ApiError(
+        'Direct upload to Modal failed. Check CORS/network connectivity for NEXT_PUBLIC_MODAL_API_URL.',
+        0
+      );
+    }
     // If direct Modal URL fails (stale env var, CORS, or network block), fall back to same-origin proxy
     if (targetUrl !== path) {
       directApiDisabled = true;
@@ -87,7 +100,10 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
       const errJson = await res.json();
       errDetail = errJson.detail || errJson.error || errDetail;
     } catch {
-      // Ignore parse error
+      if (res.status === 413 && targetUrl === path) {
+        errDetail =
+          "Upload exceeded Vercel's 4.5 MB proxy limit. Configure NEXT_PUBLIC_MODAL_API_URL in Vercel to upload raw PNGs directly to Modal.";
+      }
     }
     throw new ApiError(errDetail, res.status);
   }
@@ -411,10 +427,14 @@ export const api = {
       gif_size_kb: number;
       top_bg_mse?: number | null;
       exercise: AdminQueuedExercise;
-    }>(`/api/admin/exercises/${exerciseId}/upload-visual`, {
-      method: 'POST',
-      body: formData,
-    }),
+    }>(
+      `/api/admin/exercises/${exerciseId}/upload-visual`,
+      {
+        method: 'POST',
+        body: formData,
+      },
+      { requireDirectForLargeUpload: true }
+    ),
   regenerateExerciseVisual: (exerciseId: string, reviewer_notes = '') =>
     apiRequest<{
       success: boolean;
