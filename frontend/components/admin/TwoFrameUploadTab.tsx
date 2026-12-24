@@ -260,7 +260,7 @@ export default function TwoFrameUploadTab({
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="font-body text-[11px] text-on-surface-variant">
-            Backend stitches 960×540 GIF, creates <code>poster.jpg</code>, and checks border alignment.
+            Stitches 960×540 GIF in your browser, checks border alignment, and uploads directly (backend creates <code>poster.jpg</code>).
           </span>
           <button
             type="button"

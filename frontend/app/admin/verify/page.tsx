@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { api, ApiError } from '@/lib/api';
+import { stitchFramesToGifClient } from '@/lib/clientGif';
 import { useSupabaseAuth } from '@/lib/auth';
 import AddExerciseModal from '@/components/admin/AddExerciseModal';
 import ExerciseReviewPanel, {
@@ -347,20 +348,22 @@ export default function AdminVerifyPage() {
     const draft = drafts[ex.id] || makeDraftFromExercise(ex);
     setBusyState({ id: ex.id, action: 'upload_pair' });
     try {
+      // Stitch 960x540 GIF directly in the browser so the upload stays far under Vercel's 4.5 MB limit
+      const stitched = await stitchFramesToGifClient(pair.f1, pair.f2);
       const fd = new FormData();
-      fd.append('frame_1', pair.f1);
-      fd.append('frame_2', pair.f2);
+      fd.append('gif_file', stitched.gifFile);
       // Draft-first: never silently auto-verify before reviewer inspects the stitched loop
       fd.append('verify_now', 'false');
       if (draft.biomechanical_cue.trim()) {
         fd.append('biomechanical_cue', draft.biomechanical_cue.trim());
       }
       const res = await api.uploadExerciseVisual(ex.id, fd);
+      const finalMse = res.top_bg_mse ?? stitched.topBgMse;
       setSelectedGifs((prev) => ({ ...prev, [ex.id]: res.gif_url }));
       setUploadMeta((prev) => ({
         ...prev,
         [ex.id]: {
-          top_bg_mse: res.top_bg_mse ?? null,
+          top_bg_mse: finalMse,
           gif_size_kb: res.gif_size_kb,
           isDraft: true,
         },
@@ -378,7 +381,7 @@ export default function AdminVerifyPage() {
       );
       showToast(
         `Draft GIF created (${res.gif_size_kb} KB${
-          res.top_bg_mse != null ? `, border MSE ${res.top_bg_mse}` : ''
+          finalMse != null ? `, border MSE ${finalMse}` : ''
         }). Inspect the preview, then click Approve & Verify.`
       );
     } catch (err) {
