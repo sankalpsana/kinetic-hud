@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import AnatomicalSilhouette from './AnatomicalSilhouette';
+import { AnimatedModal } from '@/components/layout/MotionPrimitives';
 import { api } from '@/lib/api';
 import type { ExerciseItem } from '@/types/workout';
 
@@ -36,14 +37,12 @@ export default function ExerciseDetailModal({
   const [isFlagging, setIsFlagging] = useState(false);
   const [flaggedId, setFlaggedId] = useState<string | null>(null);
 
-  if (!isOpen || !exercise) return null;
-
-  const mediaSrc = exercise.gif_url || exercise.video_url || exercise.poster_image_url || '';
+  const mediaSrc = exercise ? (exercise.gif_url || exercise.video_url || exercise.poster_image_url || '') : '';
   const imgFailed = Boolean(mediaSrc && failedSrc === mediaSrc);
-  const flagDone = exercise.verification_status === 'flagged' || flaggedId === exercise.exercise_id;
+  const flagDone = exercise ? (exercise.verification_status === 'flagged' || flaggedId === exercise.exercise_id) : false;
 
   const handleReportWrongGif = async () => {
-    if (!exercise.exercise_id || isFlagging || flagDone) return;
+    if (!exercise?.exercise_id || isFlagging || flagDone) return;
     setIsFlagging(true);
     try {
       await api.flagExerciseGif(exercise.exercise_id, `Flagged by athlete on ${exercise.name}`);
@@ -57,13 +56,15 @@ export default function ExerciseDetailModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="modal-exercise-title"
-      className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-page-margin pt-safe pb-safe bg-black/85 backdrop-blur-md overflow-y-auto"
+    <AnimatedModal
+      isOpen={isOpen && Boolean(exercise)}
+      onClose={onClose}
+      ariaLabelledBy="modal-exercise-title"
+      maxWidthClass="max-w-md"
+      zIndexClass="z-[60]"
     >
-      <div className="relative my-auto w-full max-w-md bg-surface-container rounded-lg border border-outline-variant shadow-2xl p-gutter-xl flex flex-col gap-gutter-lg max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      {exercise && (
+      <div className="relative w-full bg-surface-container rounded-lg border border-outline-variant shadow-2xl p-gutter-xl flex flex-col gap-gutter-lg max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <div className="flex items-start justify-between gap-gutter-md border-b border-outline-variant pb-gutter-md">
           <div className="flex flex-col gap-gutter-xs">
             <div className="flex flex-wrap items-center gap-gutter-xs">
@@ -173,6 +174,7 @@ export default function ExerciseDetailModal({
           <span className="material-symbols-outlined text-title-md">arrow_forward</span>
         </button>
       </div>
-    </div>
+      )}
+    </AnimatedModal>
   );
 }

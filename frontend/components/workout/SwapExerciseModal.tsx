@@ -1,5 +1,7 @@
 'use client';
 
+import { AnimatedModal } from '@/components/layout/MotionPrimitives';
+
 interface SwapMatchResult {
   canonical_name: string;
   latency_ms: number;
@@ -30,15 +32,9 @@ export default function SwapExerciseModal({
   onApply,
   onClose,
 }: SwapExerciseModalProps) {
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[60] flex items-center justify-center p-page-margin pt-safe pb-safe">
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="bg-surface-container rounded-lg border border-outline-variant p-gutter-xl w-full max-w-md flex flex-col gap-gutter-lg shadow-2xl"
-      >
+    <AnimatedModal isOpen={isOpen} onClose={onClose} maxWidthClass="max-w-md" zIndexClass="z-[60]">
+      <div className="bg-surface-container rounded-lg border border-outline-variant p-gutter-xl w-full flex flex-col gap-gutter-lg shadow-2xl">
         <div className="flex items-center justify-between gap-gutter-sm">
           <div className="flex items-center gap-gutter-sm">
             <span className="material-symbols-outlined text-primary text-title-md" aria-hidden="true">
@@ -114,6 +110,6 @@ export default function SwapExerciseModal({
           </div>
         )}
       </div>
-    </div>
+    </AnimatedModal>
   );
 }

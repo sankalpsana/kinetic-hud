@@ -2,7 +2,9 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { motion } from 'framer-motion';
 import HUDHeader from '@/components/layout/HUDHeader';
+import { AnimatedModal, CollapsePanel } from '@/components/layout/MotionPrimitives';
 import { api } from '@/lib/api';
 import { useSupabaseAuth } from '@/lib/auth';
 import {
@@ -50,6 +52,13 @@ const SORE_CHIPS = [
   'Biceps tendon',
 ] as const;
 
+const LAUNCH_STAGES = [
+  'Checking your gym gear...',
+  'Reviewing recent weights & soreness...',
+  "Sizing today's volume...",
+  'Matching form demos...',
+] as const;
+
 export default function ReadinessPage() {
   const router = useRouter();
   const { user, authLoading } = useSupabaseAuth(true);
@@ -65,6 +74,7 @@ export default function ReadinessPage() {
   const [estimatedFinish, setEstimatedFinish] = useState<string>('--:--');
   const [lastSessionInfo, setLastSessionInfo] = useState<string | null>(null);
   const [isLaunching, setIsLaunching] = useState<boolean>(false);
+  const [launchStageIdx, setLaunchStageIdx] = useState<number>(0);
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [pendingReplaceWorkout, setPendingReplaceWorkout] = useState<ActiveWorkoutState | null>(null);
   const userPickedSplitRef = useRef<boolean>(false);
@@ -155,10 +165,19 @@ export default function ReadinessPage() {
     };
   }, [timeMinutes]);
 
+  useEffect(() => {
+    if (!isLaunching) return;
+    const id = setInterval(() => {
+      setLaunchStageIdx((prev) => Math.min(LAUNCH_STAGES.length - 1, prev + 1));
+    }, 1250);
+    return () => clearInterval(id);
+  }, [isLaunching]);
+
   const proceedToWorkout = async () => {
     if (!user?.id) return;
     if (plannerMode === 'translate' && !customPlanText.trim()) return;
 
+    setLaunchStageIdx(0);
     setIsLaunching(true);
     setLaunchError(null);
     const trimmedSoreness = sorenessText.trim();
@@ -253,7 +272,7 @@ export default function ReadinessPage() {
           <>
             {/* Mode Switcher */}
             <div
-              className="grid grid-cols-2 gap-gutter-xs p-gutter-xs rounded-md bg-surface-container-low border border-outline-variant"
+              className="relative grid grid-cols-2 gap-gutter-xs p-gutter-xs rounded-md bg-surface-container-low border border-outline-variant"
               role="tablist"
               aria-label="Workout source"
             >
@@ -262,12 +281,19 @@ export default function ReadinessPage() {
                 role="tab"
                 aria-selected={plannerMode === 'coach'}
                 onClick={() => setPlannerMode('coach')}
-                className={`min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change ${
+                className={`relative z-10 min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change ${
                   plannerMode === 'coach'
-                    ? 'bg-secondary-container text-on-secondary-container'
+                    ? 'text-on-secondary-container'
                     : 'text-on-surface-variant hover:text-on-surface'
                 }`}
               >
+                {plannerMode === 'coach' && (
+                  <motion.span
+                    layoutId="readiness-mode-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                    className="absolute inset-0 -z-10 rounded-sm bg-secondary-container"
+                  />
+                )}
                 <span className="material-symbols-outlined text-body-md" aria-hidden="true">
                   auto_awesome
                 </span>
@@ -278,12 +304,19 @@ export default function ReadinessPage() {
                 role="tab"
                 aria-selected={plannerMode === 'translate'}
                 onClick={() => setPlannerMode('translate')}
-                className={`min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change ${
+                className={`relative z-10 min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change ${
                   plannerMode === 'translate'
-                    ? 'bg-secondary-container text-on-secondary-container'
+                    ? 'text-on-secondary-container'
                     : 'text-on-surface-variant hover:text-on-surface'
                 }`}
               >
+                {plannerMode === 'translate' && (
+                  <motion.span
+                    layoutId="readiness-mode-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                    className="absolute inset-0 -z-10 rounded-sm bg-secondary-container"
+                  />
+                )}
                 <span className="material-symbols-outlined text-body-md" aria-hidden="true">
                   content_paste
                 </span>
@@ -408,7 +441,7 @@ export default function ReadinessPage() {
                       {isLaunching ? (
                         <>
                           <span className="w-5 h-5 border-2 border-on-primary-container border-t-transparent rounded-full animate-spin" />
-                          <span>Building {splitName}...</span>
+                          <span>{LAUNCH_STAGES[launchStageIdx]}</span>
                         </>
                       ) : (
                         <>
@@ -532,7 +565,7 @@ export default function ReadinessPage() {
                 </div>
               </button>
 
-              {sorenessOpen && (
+              <CollapsePanel isOpen={sorenessOpen}>
                 <div className="flex flex-col gap-gutter-md pt-gutter-sm border-t border-outline-variant">
                   <div className="flex flex-wrap gap-gutter-xs">
                     {SORE_CHIPS.map((chip) => {
@@ -574,15 +607,20 @@ export default function ReadinessPage() {
                     )}
                   </div>
                 </div>
-              )}
+              </CollapsePanel>
             </section>
           </>
         )}
       </main>
 
-      {pendingReplaceWorkout && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-page-margin pt-safe pb-safe bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-sm bg-surface-container border border-outline-variant rounded-lg p-gutter-xl shadow-2xl flex flex-col gap-gutter-lg">
+      <AnimatedModal
+        isOpen={Boolean(pendingReplaceWorkout)}
+        onClose={() => setPendingReplaceWorkout(null)}
+        maxWidthClass="max-w-sm"
+        zIndexClass="z-[60]"
+      >
+        {pendingReplaceWorkout && (
+          <div className="w-full bg-surface-container border border-outline-variant rounded-lg p-gutter-xl shadow-2xl flex flex-col gap-gutter-lg">
             <div className="flex items-center gap-gutter-md text-tertiary">
               <div className="w-10 h-10 rounded-full bg-tertiary-container/15 flex items-center justify-center shrink-0">
                 <span className="material-symbols-outlined text-[22px]">fitness_center</span>
@@ -631,8 +669,8 @@ export default function ReadinessPage() {
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatedModal>
     </>
   );
 }

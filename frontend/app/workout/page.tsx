@@ -7,6 +7,7 @@ import StagingList from '@/components/workout/StagingList';
 import ActiveSetHUD from '@/components/workout/ActiveSetHUD';
 import SwapExerciseModal from '@/components/workout/SwapExerciseModal';
 import ExerciseDetailModal from '@/components/workout/ExerciseDetailModal';
+import { useToast } from '@/components/layout/ToastProvider';
 import { api } from '@/lib/api';
 import { useSupabaseAuth } from '@/lib/auth';
 import {
@@ -63,6 +64,7 @@ function WorkoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, authLoading } = useSupabaseAuth(true);
+  const { showToast } = useToast();
 
   const launchParam = searchParams.get('launch');
   const modeParam = searchParams.get('mode') || 'generate';
@@ -104,6 +106,7 @@ function WorkoutContent() {
   const [restEndTime, setRestEndTime] = useState<number | null>(null);
   const [restRemainingWhenPaused, setRestRemainingWhenPaused] = useState<number>(120);
   const [restSeconds, setRestSeconds] = useState<number>(120);
+  const [restTotalSeconds, setRestTotalSeconds] = useState<number>(120);
   const [autoStartRest, setAutoStartRest] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
     return localStorage.getItem(AUTO_REST_KEY) !== '0';
@@ -447,18 +450,22 @@ function WorkoutContent() {
       setRestEndTime(Date.now() + startFrom * 1000);
       setRestRemainingWhenPaused(startFrom);
       setRestSeconds(startFrom);
+      setRestTotalSeconds((prev) => Math.max(prev, startFrom));
     }
   };
 
   const handleAddRestTime = (sec: number) => {
     if (restEndTime && restEndTime > Date.now()) {
       const nextEnd = restEndTime + sec * 1000;
+      const nextRem = Math.max(0, Math.ceil((nextEnd - Date.now()) / 1000));
       setRestEndTime(nextEnd);
-      setRestSeconds(Math.max(0, Math.ceil((nextEnd - Date.now()) / 1000)));
+      setRestSeconds(nextRem);
+      setRestTotalSeconds((prev) => Math.max(prev, nextRem));
     } else {
       const next = restSeconds + sec;
       setRestRemainingWhenPaused(next);
       setRestSeconds(next);
+      setRestTotalSeconds((prev) => Math.max(prev, next));
     }
   };
 
@@ -467,6 +474,7 @@ function WorkoutContent() {
     setRestEndTime(null);
     setRestRemainingWhenPaused(def);
     setRestSeconds(def);
+    setRestTotalSeconds(def);
   };
 
   const handleLogSet = () => {
@@ -515,7 +523,16 @@ function WorkoutContent() {
       }
       setRestRemainingWhenPaused(sec);
       setRestSeconds(sec);
+      setRestTotalSeconds(sec);
     };
+
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(15);
+      }
+    } catch {
+      // Haptics optional
+    }
 
     if (currentSetNumber < targetSets) {
       setCurrentSetNumber((prev) => prev + 1);
@@ -561,6 +578,9 @@ function WorkoutContent() {
 
   const handleDeleteLoggedSet = (exerciseId: string, setNumber: number) => {
     lastLoggedKeyRef.current = null;
+    const removedSet = completedSets.find(
+      (s) => s.exercise_id === exerciseId && s.set_number === setNumber
+    );
     setCompletedSets((prev) => {
       let runningSetNum = 0;
       const updated: CompletedSet[] = [];
@@ -578,6 +598,30 @@ function WorkoutContent() {
       }
       return updated;
     });
+
+    if (removedSet) {
+      showToast({
+        message: `Removed set ${removedSet.set_number} (${removedSet.weight_kg} kg × ${removedSet.reps})`,
+        variant: 'info',
+        durationMs: 4500,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            setCompletedSets((prev) => {
+              const others = prev.filter((s) => s.exercise_id !== exerciseId);
+              const forEx = prev.filter((s) => s.exercise_id === exerciseId);
+              const insertIdx = Math.max(0, Math.min(removedSet.set_number - 1, forEx.length));
+              forEx.splice(insertIdx, 0, removedSet);
+              const renumbered = forEx.map((s, idx) => ({ ...s, set_number: idx + 1 }));
+              if (exerciseId === currentExercise.exercise_id) {
+                setCurrentSetNumber(renumbered.length + 1);
+              }
+              return [...others, ...renumbered];
+            });
+          },
+        },
+      });
+    }
   };
 
   const handleAddSet = () => {
@@ -829,6 +873,7 @@ function WorkoutContent() {
               reps={reps}
               rpe={rpe}
               restSeconds={restSeconds}
+              restTotalSeconds={restTotalSeconds}
               isTimerRunning={isTimerRunning}
               autoStartRest={autoStartRest}
               isSaving={isSaving}
@@ -913,7 +958,7 @@ export default function WorkoutPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#0f131c] flex items-center justify-center text-white">
-          <div className="w-8 h-8 border-2 border-[#4edea3] border-t-transparent rounded-full animate-spin" />
+          <div className="w-8 h-8 border-2 border-primary-container border-t-transparent rounded-full animate-spin" />
         </div>
       }
     >

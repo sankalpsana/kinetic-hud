@@ -1,5 +1,6 @@
 'use client';
 
+import { AnimatedModal } from '@/components/layout/MotionPrimitives';
 import type { CanonicalExerciseOption, PastSession, SessionExercise } from '@/types/workout';
 
 export interface EditFormState {
@@ -46,15 +47,15 @@ export default function WorkoutEditorModal({
   onSave,
   onClose,
 }: WorkoutEditorModalProps) {
-  if (!session || !formData) return null;
-
   return (
-    <div className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-gutter-md pt-safe pb-safe bg-black/80 backdrop-blur-sm overflow-y-auto">
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="my-auto w-full max-w-lg bg-surface-container border border-outline-variant rounded-lg shadow-2xl flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden"
-      >
+    <AnimatedModal
+      isOpen={Boolean(session && formData)}
+      onClose={onClose}
+      maxWidthClass="max-w-lg"
+      zIndexClass="z-[60]"
+    >
+      {session && formData && (
+      <div className="w-full bg-surface-container border border-outline-variant rounded-lg shadow-2xl flex flex-col max-h-[calc(100dvh-2rem)] overflow-hidden">
         <div className="p-gutter-lg bg-surface-container-low border-b border-outline-variant flex items-center justify-between gap-gutter-sm">
           <div className="flex items-center gap-gutter-sm min-w-0">
             <div className="w-9 h-9 rounded-md bg-secondary-container flex items-center justify-center text-primary shrink-0">
@@ -262,6 +263,7 @@ export default function WorkoutEditorModal({
           </button>
         </div>
       </div>
-    </div>
+      )}
+    </AnimatedModal>
   );
 }

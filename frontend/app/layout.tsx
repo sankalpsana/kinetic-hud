@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
+import { MotionConfig } from "framer-motion";
 import "./globals.css";
 import NavigationDock from "@/components/layout/NavigationDock";
 import ActiveWorkoutBar from "@/components/layout/ActiveWorkoutBar";
 import ModalWarmup from "@/components/layout/ModalWarmup";
+import { ToastProvider } from "@/components/layout/ToastProvider";
 import LayoutContainer from "@/components/layout/LayoutContainer";
 
 export const viewport: Viewport = {
@@ -56,12 +58,16 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-surface text-on-surface font-body antialiased min-h-screen flex flex-col selection:bg-primary-container/30 selection:text-primary">
-        <ModalWarmup />
-        <LayoutContainer>
-          {children}
-        </LayoutContainer>
-        <ActiveWorkoutBar />
-        <NavigationDock />
+        <MotionConfig reducedMotion="user">
+          <ToastProvider>
+            <ModalWarmup />
+            <LayoutContainer>
+              {children}
+            </LayoutContainer>
+            <ActiveWorkoutBar />
+            <NavigationDock />
+          </ToastProvider>
+        </MotionConfig>
         <script
           dangerouslySetInnerHTML={{
             __html: `

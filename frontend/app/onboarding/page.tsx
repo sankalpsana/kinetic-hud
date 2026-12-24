@@ -68,6 +68,7 @@ export default function OnboardingPage() {
   const { user, authLoading } = useSupabaseAuth(true);
 
   const [step, setStep] = useState<number>(1);
+  const [stepDir, setStepDir] = useState<'next' | 'prev'>('next');
   const [goal, setGoal] = useState<string>('hypertrophy');
   const [gymPreset, setGymPreset] = useState<'commercial' | 'home' | 'hotel'>('commercial');
   const [weeklyDays, setWeeklyDays] = useState<number>(4);
@@ -222,7 +223,10 @@ export default function OnboardingPage() {
         <div className="flex items-center justify-between gap-gutter-sm">
           <button
             type="button"
-            onClick={() => setStep((s) => Math.max(1, s - 1))}
+            onClick={() => {
+              setStepDir('prev');
+              setStep((s) => Math.max(1, s - 1));
+            }}
             className={`min-h-[36px] px-gutter-md rounded-full bg-surface-container border border-outline-variant text-on-surface-variant font-label text-label-sm inline-flex items-center gap-gutter-xs ${
               step === 1 ? 'invisible' : ''
             }`}
@@ -256,13 +260,19 @@ export default function OnboardingPage() {
       </header>
 
       {/* Main Step Content */}
-      <main className="flex-1 flex flex-col justify-center gap-gutter-lg">
+      <main className="flex-1 flex flex-col justify-center gap-gutter-lg overflow-x-clip">
         {errorMsg && (
           <div className="p-gutter-md rounded-md bg-error-container/40 border border-error/40 text-body-sm text-error">
             {errorMsg}
           </div>
         )}
 
+        <div
+          key={step}
+          className={`flex flex-col gap-gutter-lg ${
+            stepDir === 'next' ? 'anim-step-next' : 'anim-step-prev'
+          }`}
+        >
         {step === 1 && (
           <section className="flex flex-col gap-gutter-lg">
             <div className="flex flex-col gap-gutter-xs">
@@ -563,13 +573,17 @@ export default function OnboardingPage() {
             </div>
           </section>
         )}
+        </div>
       </main>
 
       <footer>
         {step < 4 ? (
           <button
             type="button"
-            onClick={() => setStep((s) => Math.min(4, s + 1))}
+            onClick={() => {
+              setStepDir('next');
+              setStep((s) => Math.min(4, s + 1));
+            }}
             className="w-full min-h-[48px] px-gutter-xl py-gutter-md rounded-md bg-primary-container text-on-primary-container font-label text-label-lg inline-flex items-center justify-center gap-gutter-sm transition-all duration-state-change hover:opacity-90 active:scale-[0.98]"
           >
             <span>Continue</span>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { AnimatedModal } from '@/components/layout/MotionPrimitives';
 import type { AdminQueuedExercise, CanonicalExerciseOption } from '@/types/workout';
 import { formatEquipmentLabel } from './constants';
 
@@ -63,8 +64,6 @@ export default function MergeDeleteModal({
   const [otherId, setOtherId] = useState<string>(initialOtherId);
   const [keepId, setKeepId] = useState<string>(initialOtherId || exercise.id);
 
-  if (!isOpen) return null;
-
   const filteredOthers = others.filter((opt) => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
@@ -91,14 +90,8 @@ export default function MergeDeleteModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-surface-container border border-outline-variant rounded-2xl p-5 flex flex-col gap-4 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatedModal isOpen={isOpen} onClose={onClose} maxWidthClass="max-w-2xl" zIndexClass="z-[70]">
+      <div className="w-full max-h-[90vh] overflow-y-auto bg-surface-container border border-outline-variant rounded-2xl p-5 flex flex-col gap-4 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="font-headline text-headline-md text-on-surface">
@@ -346,6 +339,6 @@ export default function MergeDeleteModal({
           </button>
         </div>
       </div>
-    </div>
+    </AnimatedModal>
   );
 }

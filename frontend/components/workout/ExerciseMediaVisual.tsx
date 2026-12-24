@@ -47,7 +47,7 @@ export default function ExerciseMediaVisual({
       className={`relative w-full h-44 rounded-md overflow-hidden bg-surface-container-lowest border border-outline-variant cursor-pointer group select-none ${className}`}
     >
       {!showSilhouetteFallback && !isLoaded && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-surface-container-low animate-pulse">
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center anim-shimmer">
           <span className="material-symbols-outlined text-[28px] text-primary/40">
             fitness_center
           </span>

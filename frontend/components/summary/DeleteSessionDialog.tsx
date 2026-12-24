@@ -1,5 +1,6 @@
 'use client';
 
+import { AnimatedModal } from '@/components/layout/MotionPrimitives';
 import type { PastSession } from '@/types/workout';
 
 interface DeleteSessionDialogProps {
@@ -17,15 +18,15 @@ export default function DeleteSessionDialog({
   onConfirm,
   onCancel,
 }: DeleteSessionDialogProps) {
-  if (!session) return null;
-
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-page-margin pt-safe pb-safe bg-black/80 backdrop-blur-sm">
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="w-full max-w-sm bg-surface-container border border-outline-variant rounded-lg p-gutter-xl shadow-2xl flex flex-col gap-gutter-lg"
-      >
+    <AnimatedModal
+      isOpen={Boolean(session)}
+      onClose={onCancel}
+      maxWidthClass="max-w-sm"
+      zIndexClass="z-[60]"
+    >
+      {session && (
+      <div className="w-full bg-surface-container border border-outline-variant rounded-lg p-gutter-xl shadow-2xl flex flex-col gap-gutter-lg">
         <div className="flex items-center gap-gutter-md text-error">
           <div className="w-10 h-10 rounded-full bg-error-container/40 flex items-center justify-center shrink-0">
             <span className="material-symbols-outlined text-[22px]">delete_forever</span>
@@ -65,6 +66,7 @@ export default function DeleteSessionDialog({
           </button>
         </div>
       </div>
-    </div>
+      )}
+    </AnimatedModal>
   );
 }

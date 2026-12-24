@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { motion } from 'framer-motion';
 import { supabase } from '@/lib/supabase';
 import {
   getActiveWorkout,
@@ -79,19 +80,30 @@ export default function NavigationDock() {
               key={item.path}
               href={item.path}
               aria-current={isActive ? 'page' : undefined}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md transition-colors duration-state-change ${
+              className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-md transition-colors duration-state-change ${
                 isActive
                   ? 'text-primary'
                   : 'text-on-surface-variant hover:text-on-surface'
               }`}
             >
-              <span
+              {isActive && (
+                <motion.span
+                  layoutId="nav-dock-indicator"
+                  transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                  className="absolute -top-2 w-8 h-1 rounded-full bg-primary-container"
+                />
+              )}
+              <motion.span
+                key={isActive ? `${item.path}-active` : item.path}
+                initial={isActive ? { scale: 0.85 } : false}
+                animate={{ scale: 1 }}
+                transition={{ duration: 0.18, ease: 'easeOut' }}
                 className="material-symbols-outlined text-title-md"
                 style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
                 aria-hidden="true"
               >
                 {item.icon}
-              </span>
+              </motion.span>
               <span className="font-label text-label-sm">{item.label}</span>
             </Link>
           );

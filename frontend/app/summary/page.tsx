@@ -2,7 +2,9 @@
 
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { motion } from 'framer-motion';
 import HUDHeader from '@/components/layout/HUDHeader';
+import { useToast } from '@/components/layout/ToastProvider';
 import RecapView from '@/components/summary/RecapView';
 import HistoryTimeline from '@/components/summary/HistoryTimeline';
 import WorkoutEditorModal, { type EditFormState } from '@/components/summary/WorkoutEditorModal';
@@ -34,6 +36,7 @@ function SummaryContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, authLoading } = useSupabaseAuth(true);
+  const { showToast: pushGlobalToast } = useToast();
 
   const isCompletedLaunch = searchParams.get('completed') === '1';
 
@@ -45,7 +48,6 @@ function SummaryContent() {
   const [hasMoreSessions, setHasMoreSessions] = useState<boolean>(false);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(true);
-  const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
 
   const [availableExercises, setAvailableExercises] = useState<CanonicalExerciseOption[]>([]);
   const [selectedAddExerciseId, setSelectedAddExerciseId] = useState<string>('');
@@ -57,10 +59,17 @@ function SummaryContent() {
   const [editFormData, setEditFormData] = useState<EditFormState | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
 
-  const showToast = (msg: string) => {
-    setFeedbackToast(msg);
-    setTimeout(() => setFeedbackToast(null), 3500);
-  };
+  const showToast = useCallback(
+    (msg: string) => {
+      pushGlobalToast({
+        message: msg,
+        variant: msg.toLowerCase().includes('could not') || msg.toLowerCase().includes('failed')
+          ? 'error'
+          : 'success',
+      });
+    },
+    [pushGlobalToast]
+  );
 
   // Sync tab when URL query changes between /summary?completed=1 and /summary
   useEffect(() => {
@@ -122,7 +131,7 @@ function SummaryContent() {
     } finally {
       setIsLoadingMore(false);
     }
-  }, [hasMoreSessions, isLoadingMore, pastSessions.length]);
+  }, [hasMoreSessions, isLoadingMore, pastSessions.length, showToast]);
 
   useEffect(() => {
     if (authLoading || !user) return;
@@ -137,6 +146,7 @@ function SummaryContent() {
             spread: 55,
             origin: { y: 0.6 },
             colors: ['#78FFBD', '#2EE59D', '#98D3B1'],
+            disableForReducedMotion: true,
           });
         } catch {
           // Ignore
@@ -383,7 +393,7 @@ function SummaryContent() {
           <div className="flex flex-col w-full gap-gutter-lg">
             {/* Sub-navigation Tabs */}
             <div
-              className="grid grid-cols-2 gap-gutter-xs p-gutter-xs rounded-md bg-surface-container-low border border-outline-variant"
+              className="relative grid grid-cols-2 gap-gutter-xs p-gutter-xs rounded-md bg-surface-container-low border border-outline-variant"
               role="tablist"
             >
               <button
@@ -391,12 +401,19 @@ function SummaryContent() {
                 role="tab"
                 aria-selected={activeTab === 'recap'}
                 onClick={() => setActiveTab('recap')}
-                className={`min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change ${
+                className={`relative z-10 min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change ${
                   activeTab === 'recap'
-                    ? 'bg-secondary-container text-on-secondary-container'
+                    ? 'text-on-secondary-container'
                     : 'text-on-surface-variant hover:text-on-surface'
                 }`}
               >
+                {activeTab === 'recap' && (
+                  <motion.span
+                    layoutId="summary-tab-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                    className="absolute inset-0 -z-10 rounded-sm bg-secondary-container"
+                  />
+                )}
                 <span className="material-symbols-outlined text-body-md" aria-hidden="true">
                   trending_up
                 </span>
@@ -407,12 +424,19 @@ function SummaryContent() {
                 role="tab"
                 aria-selected={activeTab === 'history'}
                 onClick={() => setActiveTab('history')}
-                className={`min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change ${
+                className={`relative z-10 min-h-[40px] rounded-sm font-label text-label-lg inline-flex items-center justify-center gap-gutter-xs transition-colors duration-state-change ${
                   activeTab === 'history'
-                    ? 'bg-secondary-container text-on-secondary-container'
+                    ? 'text-on-secondary-container'
                     : 'text-on-surface-variant hover:text-on-surface'
                 }`}
               >
+                {activeTab === 'history' && (
+                  <motion.span
+                    layoutId="summary-tab-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                    className="absolute inset-0 -z-10 rounded-sm bg-secondary-container"
+                  />
+                )}
                 <span className="material-symbols-outlined text-body-md" aria-hidden="true">
                   history
                 </span>
@@ -420,13 +444,7 @@ function SummaryContent() {
               </button>
             </div>
 
-            {feedbackToast && (
-              <div className="p-gutter-md bg-secondary-container border border-primary/50 text-primary rounded-md text-body-sm flex items-center gap-gutter-sm">
-                <span className="material-symbols-outlined text-title-md">check_circle</span>
-                <span>{feedbackToast}</span>
-              </div>
-            )}
-
+            <div key={activeTab} className="anim-fade-in flex flex-col gap-gutter-lg">
             {activeTab === 'recap' ? (
               summary ? (
                 <>
@@ -484,6 +502,7 @@ function SummaryContent() {
                 formatDate={formatDate}
               />
             )}
+            </div>
           </div>
         )}
       </main>

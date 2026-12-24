@@ -1,6 +1,35 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import type { SummaryData } from '@/types/workout';
+
+function useCountUp(target: number, durationMs = 420): number {
+  const [display, setDisplay] = useState(0);
+
+  useEffect(() => {
+    let rafId = 0;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      rafId = requestAnimationFrame(() => setDisplay(target));
+      return () => cancelAnimationFrame(rafId);
+    }
+    const start = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplay(Math.round(eased * target));
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [target, durationMs]);
+
+  return display;
+}
 
 interface RecapViewProps {
   summary: SummaryData;
@@ -8,6 +37,15 @@ interface RecapViewProps {
 }
 
 export default function RecapView({ summary, onEditCurrent }: RecapViewProps) {
+  const [barsReady, setBarsReady] = useState(false);
+  const animatedDuration = useCountUp(summary.duration_minutes || 0);
+  const animatedSets = useCountUp(summary.completed_sets || 0);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setBarsReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, [summary.session_id]);
+
   return (
     <div className="flex flex-col gap-gutter-lg">
       {/* Workout Saved Summary Card */}
@@ -34,7 +72,7 @@ export default function RecapView({ summary, onEditCurrent }: RecapViewProps) {
               Duration
             </span>
             <span className="font-mono text-mono-lg tabular-nums text-on-surface">
-              {summary.duration_minutes} min
+              {animatedDuration} min
             </span>
           </div>
           <div className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
@@ -42,7 +80,7 @@ export default function RecapView({ summary, onEditCurrent }: RecapViewProps) {
               Sets logged
             </span>
             <span className="font-mono text-mono-lg tabular-nums text-primary">
-              {summary.completed_sets} {summary.completed_sets === 1 ? 'set' : 'sets'}
+              {animatedSets} {summary.completed_sets === 1 ? 'set' : 'sets'}
             </span>
           </div>
         </div>
@@ -128,12 +166,15 @@ export default function RecapView({ summary, onEditCurrent }: RecapViewProps) {
                 </div>
                 <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all duration-surface-enter ${
+                    className={`h-full rounded-full transition-all duration-500 ease-out ${
                       rec.recovery_percent >= 75
                         ? 'bg-primary-container'
                         : 'bg-tertiary-container'
                     }`}
-                    style={{ width: `${Math.max(8, rec.recovery_percent)}%` }}
+                    style={{
+                      width: barsReady ? `${Math.max(8, rec.recovery_percent)}%` : '0%',
+                      transitionDelay: `${Math.min(idx * 55, 330)}ms`,
+                    }}
                   />
                 </div>
               </div>

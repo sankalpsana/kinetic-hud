@@ -1,5 +1,6 @@
 'use client';
 
+import { AnimatedModal } from '@/components/layout/MotionPrimitives';
 import type { UserEquipment } from '@/types/workout';
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -24,22 +25,20 @@ export default function EquipmentDetailModal({
   onRemoveFromGym,
   onClose,
 }: EquipmentDetailModalProps) {
-  if (!isOpen || !item) return null;
-
-  const inUserGym = item.in_user_gym !== false;
-  const categoryLabel = CATEGORY_LABELS[item.category] || 'Machines';
+  const inUserGym = item?.in_user_gym !== false;
+  const categoryLabel = item ? CATEGORY_LABELS[item.category] || 'Machines' : 'Machines';
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="equipment-detail-title"
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-page-margin pt-safe pb-safe bg-black/80 backdrop-blur-sm"
-      onClick={onClose}
+    <AnimatedModal
+      isOpen={isOpen && Boolean(item)}
+      onClose={onClose}
+      variant="sheet"
+      zIndexClass="z-[70]"
+      ariaLabelledBy="equipment-detail-title"
     >
+      {item && (
       <section
-        className="w-full max-w-md rounded-t-xl sm:rounded-lg bg-surface-container border-t border-x sm:border border-outline-variant p-gutter-xl max-h-[88dvh] overflow-y-auto flex flex-col gap-gutter-lg shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className="w-full rounded-t-xl sm:rounded-lg bg-surface-container border-t border-x sm:border border-outline-variant p-gutter-xl max-h-[88dvh] overflow-y-auto flex flex-col gap-gutter-lg shadow-2xl"
       >
         {/* Drag Handle */}
         <div className="w-10 h-1 rounded-full bg-outline-variant mx-auto sm:hidden" />
@@ -150,19 +149,18 @@ export default function EquipmentDetailModal({
                 role="switch"
                 aria-checked={item.is_available}
                 aria-label="Available in my gym"
-                onClick={() => {
-                  onToggleAvailability(item.equipment_tag);
-                  onClose();
-                }}
-                className={`w-12 h-7 rounded-full p-1 flex items-center transition-colors duration-state-change shrink-0 ${
+                onClick={() => onToggleAvailability(item.equipment_tag)}
+                className={`relative w-12 h-7 rounded-full transition-colors duration-150 shrink-0 ${
                   item.is_available
-                    ? 'bg-primary-container justify-end'
-                    : 'bg-surface-container-highest justify-start'
+                    ? 'bg-primary-container'
+                    : 'bg-surface-container-highest'
                 }`}
               >
                 <span
-                  className={`w-5 h-5 rounded-full ${
-                    item.is_available ? 'bg-on-primary-container' : 'bg-on-surface-variant'
+                  className={`absolute top-1 left-1 w-5 h-5 rounded-full transition-transform duration-150 ease-out ${
+                    item.is_available
+                      ? 'translate-x-5 bg-on-primary-container'
+                      : 'translate-x-0 bg-on-surface-variant'
                   }`}
                 />
               </button>
@@ -198,6 +196,7 @@ export default function EquipmentDetailModal({
           </button>
         )}
       </section>
-    </div>
+      )}
+    </AnimatedModal>
   );
 }

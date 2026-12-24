@@ -1,7 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import ExerciseMediaVisual from './ExerciseMediaVisual';
+import { AnimatedModal, CollapsePanel } from '@/components/layout/MotionPrimitives';
 import type { CompletedSet, ExerciseItem } from '@/types/workout';
 
 interface ActiveSetHUDProps {
@@ -16,6 +18,7 @@ interface ActiveSetHUDProps {
   reps: number;
   rpe: number;
   restSeconds: number;
+  restTotalSeconds?: number;
   isTimerRunning: boolean;
   autoStartRest: boolean;
   isSaving: boolean;
@@ -71,6 +74,7 @@ export default function ActiveSetHUD({
   reps,
   rpe,
   restSeconds,
+  restTotalSeconds,
   isTimerRunning,
   autoStartRest,
   isSaving,
@@ -102,6 +106,67 @@ export default function ActiveSetHUD({
   const [editWeight, setEditWeight] = useState<string>('');
   const [editReps, setEditReps] = useState<string>('');
   const [editRpe, setEditRpe] = useState<number>(8.5);
+  const [weightStep, setWeightStep] = useState<number>(2.5);
+  const holdTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const liveRegionRef = useRef<HTMLSpanElement | null>(null);
+  const prevSetsCountRef = useRef<number>(allCompletedSets.length);
+  const prevRestRef = useRef<number>(restSeconds);
+
+  const stopHoldRepeat = () => {
+    if (holdTimeoutRef.current) {
+      clearTimeout(holdTimeoutRef.current);
+      holdTimeoutRef.current = null;
+    }
+    if (holdIntervalRef.current) {
+      clearInterval(holdIntervalRef.current);
+      holdIntervalRef.current = null;
+    }
+  };
+
+  const startHoldRepeat = (stepFn: () => void) => {
+    stopHoldRepeat();
+    stepFn();
+    holdTimeoutRef.current = setTimeout(() => {
+      holdIntervalRef.current = setInterval(stepFn, 95);
+    }, 360);
+  };
+
+  useEffect(() => stopHoldRepeat, []);
+
+  useEffect(() => {
+    if (allCompletedSets.length > prevSetsCountRef.current) {
+      const latest = allCompletedSets[allCompletedSets.length - 1];
+      if (latest && liveRegionRef.current) {
+        liveRegionRef.current.textContent =
+          `Logged set ${latest.set_number}: ${latest.weight_kg} kg for ${latest.reps} reps.`;
+      }
+    }
+    prevSetsCountRef.current = allCompletedSets.length;
+  }, [allCompletedSets]);
+
+  useEffect(() => {
+    if (prevRestRef.current > 0 && restSeconds === 0 && !isTimerRunning) {
+      if (liveRegionRef.current) {
+        liveRegionRef.current.textContent = 'Rest timer complete.';
+      }
+    }
+    prevRestRef.current = restSeconds;
+  }, [restSeconds, isTimerRunning]);
+
+  const effectiveRestTotal = Math.max(1, restTotalSeconds || currentExercise.rest_seconds || 120);
+  const restRatio = Math.max(0, Math.min(1, restSeconds / effectiveRestTotal));
+  const ringRadius = 23;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - restRatio);
+  const restRingColor =
+    restSeconds === 0
+      ? '#78FFBD'
+      : restSeconds <= 15 && isTimerRunning
+      ? '#FFBE61'
+      : isTimerRunning
+      ? '#2EE59D'
+      : '#3C4A41';
 
   const formatTimer = (totalSec: number) => {
     const mins = Math.floor(totalSec / 60);
@@ -138,6 +203,9 @@ export default function ActiveSetHUD({
 
   return (
     <div className="flex flex-col w-full gap-gutter-lg">
+      {/* Visually hidden live announcer for screen readers */}
+      <span ref={liveRegionRef} className="sr-only" role="status" aria-live="polite" aria-atomic="true" />
+
       {/* Top Task Header + Progress */}
       <div className="flex flex-col gap-gutter-md">
         <div className="flex items-center justify-between gap-gutter-sm">
@@ -247,16 +315,16 @@ export default function ActiveSetHUD({
                 const isCurrent = !isDone && n === currentSetNumber;
                 return (
                   <span
-                    key={n}
-                    className={`w-6 h-6 rounded-full inline-flex items-center justify-center font-label text-label-sm tabular-nums ${
+                    key={`${n}-${isDone ? 'done' : 'todo'}`}
+                    className={`w-6 h-6 rounded-full inline-flex items-center justify-center font-label text-label-sm tabular-nums transition-colors duration-state-change ${
                       isDone
-                        ? 'bg-secondary-container text-on-secondary-container'
+                        ? 'bg-secondary-container text-on-secondary-container anim-pop'
                         : isCurrent
                         ? 'bg-primary-container text-on-primary-container'
                         : 'bg-surface-container-high text-on-surface-variant'
                     }`}
                   >
-                    {n}
+                    {isDone ? '✓' : n}
                   </span>
                 );
               })}
@@ -274,11 +342,17 @@ export default function ActiveSetHUD({
         {/* Already-logged sets with inline edit & undo */}
         {currentExerciseSets.length > 0 && (
           <div className="flex flex-col gap-gutter-xs">
-            {currentExerciseSets.map((s, idx) => {
+            <AnimatePresence initial={false}>
+            {currentExerciseSets.map((s) => {
               const isEditing = editingSetNum === s.set_number;
               return (
-                <div
-                  key={`${s.exercise_id}-${s.set_number}-${idx}`}
+                <motion.div
+                  key={`${s.exercise_id}-${s.set_number}`}
+                  layout
+                  initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, x: -12, scale: 0.96 }}
+                  transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
                   className="flex flex-col gap-gutter-sm p-gutter-sm rounded-md bg-secondary-container/35 border border-primary/25"
                 >
                   <div className="flex items-center justify-between gap-gutter-sm">
@@ -315,7 +389,7 @@ export default function ActiveSetHUD({
                     </div>
                   </div>
 
-                  {isEditing && (
+                  <CollapsePanel isOpen={isEditing}>
                     <div className="flex flex-wrap items-center gap-gutter-xs pt-gutter-xs border-t border-outline-variant">
                       <input
                         type="number"
@@ -356,10 +430,11 @@ export default function ActiveSetHUD({
                         Save
                       </button>
                     </div>
-                  )}
-                </div>
+                  </CollapsePanel>
+                </motion.div>
               );
             })}
+            </AnimatePresence>
           </div>
         )}
 
@@ -369,23 +444,38 @@ export default function ActiveSetHUD({
             {/* Weight & Reps Steppers */}
             <div className="grid grid-cols-2 gap-gutter-md">
               <div className="rounded-md bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
-                <span className="font-label text-label-sm text-on-surface-variant uppercase">
-                  Weight (kg)
-                </span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-label text-label-sm text-on-surface-variant uppercase">
+                    Weight (kg)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setWeightStep((prev) => (prev === 2.5 ? 1.25 : 2.5))}
+                    aria-label="Toggle weight step increment"
+                    className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant font-mono text-[10px] text-primary hover:bg-surface-container-highest transition-colors duration-state-change"
+                  >
+                    ±{weightStep}
+                  </button>
+                </div>
                 <div className="flex items-center justify-between gap-gutter-xs">
                   <button
                     type="button"
-                    aria-label="Decrease weight by 2.5 kg"
-                    onClick={() =>
-                      onSetWeight((prev) => Math.max(0, Number((prev - 2.5).toFixed(2))))
+                    aria-label={`Decrease weight by ${weightStep} kg`}
+                    onPointerDown={() =>
+                      startHoldRepeat(() =>
+                        onSetWeight((prev) => Math.max(0, Number((prev - weightStep).toFixed(2))))
+                      )
                     }
-                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-sm hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change"
+                    onPointerUp={stopHoldRepeat}
+                    onPointerLeave={stopHoldRepeat}
+                    onPointerCancel={stopHoldRepeat}
+                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-sm hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change select-none touch-none"
                   >
-                    -2.5
+                    -{weightStep}
                   </button>
                   <input
                     type="number"
-                    step="0.5"
+                    step="0.25"
                     min="0"
                     value={weight}
                     onChange={(e) =>
@@ -396,11 +486,18 @@ export default function ActiveSetHUD({
                   />
                   <button
                     type="button"
-                    aria-label="Increase weight by 2.5 kg"
-                    onClick={() => onSetWeight((prev) => Number((prev + 2.5).toFixed(2)))}
-                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-sm hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change"
+                    aria-label={`Increase weight by ${weightStep} kg`}
+                    onPointerDown={() =>
+                      startHoldRepeat(() =>
+                        onSetWeight((prev) => Number((prev + weightStep).toFixed(2)))
+                      )
+                    }
+                    onPointerUp={stopHoldRepeat}
+                    onPointerLeave={stopHoldRepeat}
+                    onPointerCancel={stopHoldRepeat}
+                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-sm hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change select-none touch-none"
                   >
-                    +2.5
+                    +{weightStep}
                   </button>
                 </div>
               </div>
@@ -413,8 +510,13 @@ export default function ActiveSetHUD({
                   <button
                     type="button"
                     aria-label="Decrease reps"
-                    onClick={() => onSetReps((prev) => Math.max(1, prev - 1))}
-                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-lg hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change"
+                    onPointerDown={() =>
+                      startHoldRepeat(() => onSetReps((prev) => Math.max(1, prev - 1)))
+                    }
+                    onPointerUp={stopHoldRepeat}
+                    onPointerLeave={stopHoldRepeat}
+                    onPointerCancel={stopHoldRepeat}
+                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-lg hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change select-none touch-none"
                   >
                     -
                   </button>
@@ -432,8 +534,11 @@ export default function ActiveSetHUD({
                   <button
                     type="button"
                     aria-label="Increase reps"
-                    onClick={() => onSetReps((prev) => prev + 1)}
-                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-lg hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change"
+                    onPointerDown={() => startHoldRepeat(() => onSetReps((prev) => prev + 1))}
+                    onPointerUp={stopHoldRepeat}
+                    onPointerLeave={stopHoldRepeat}
+                    onPointerCancel={stopHoldRepeat}
+                    className="min-w-[44px] min-h-[44px] rounded-sm bg-surface-container-high text-on-surface font-label text-label-lg hover:bg-surface-container-highest active:scale-95 transition-transform duration-state-change select-none touch-none"
                   >
                     +
                   </button>
@@ -513,17 +618,47 @@ export default function ActiveSetHUD({
         )}
       </article>
 
-      {/* Compact Rest Timer */}
+      {/* Compact Rest Timer with SVG Countdown Ring */}
       <section className="rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
         <div className="flex items-center gap-gutter-md">
-          <span
-            className={`material-symbols-outlined text-headline-md ${
-              isTimerRunning ? 'text-primary animate-pulse' : 'text-on-surface-variant'
-            }`}
-            aria-hidden="true"
-          >
-            timer
-          </span>
+          <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
+            <svg viewBox="0 0 56 56" className="w-14 h-14 -rotate-90" aria-hidden="true">
+              <circle
+                cx="28"
+                cy="28"
+                r={ringRadius}
+                fill="none"
+                stroke="#242C26"
+                strokeWidth="4"
+              />
+              <circle
+                cx="28"
+                cy="28"
+                r={ringRadius}
+                fill="none"
+                stroke={restRingColor}
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringOffset}
+                style={{ transition: 'stroke-dashoffset 450ms linear, stroke 220ms ease-out' }}
+              />
+            </svg>
+            <span
+              className={`absolute material-symbols-outlined text-title-md transition-colors duration-200 ${
+                restSeconds === 0
+                  ? 'text-primary anim-pop'
+                  : restSeconds <= 15 && isTimerRunning
+                  ? 'text-tertiary'
+                  : isTimerRunning
+                  ? 'text-primary'
+                  : 'text-on-surface-variant'
+              }`}
+              aria-hidden="true"
+            >
+              {restSeconds === 0 ? 'notifications_active' : 'timer'}
+            </span>
+          </div>
           <div className="flex flex-col">
             <div className="flex items-center gap-gutter-sm">
               <span className="font-label text-label-sm text-on-surface-variant uppercase">
@@ -538,8 +673,12 @@ export default function ActiveSetHUD({
               </button>
             </div>
             <span
-              className={`font-mono text-mono-lg tabular-nums ${
-                isTimerRunning ? 'text-primary' : 'text-on-surface'
+              className={`font-mono text-mono-lg tabular-nums transition-colors duration-200 ${
+                restSeconds <= 15 && isTimerRunning
+                  ? 'text-tertiary'
+                  : isTimerRunning
+                  ? 'text-primary'
+                  : 'text-on-surface'
               }`}
             >
               {formatTimer(restSeconds)}
@@ -595,7 +734,7 @@ export default function ActiveSetHUD({
           <span>Add session note (optional)</span>
         </button>
 
-        {noteOpen && (
+        <CollapsePanel isOpen={noteOpen}>
           <input
             type="text"
             value={sessionNotes}
@@ -604,7 +743,7 @@ export default function ActiveSetHUD({
             placeholder="e.g., Shoulder felt great, ready to increase weight next week"
             className="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded-md bg-surface-container-low border border-outline-variant text-on-surface placeholder:text-outline font-body text-body-sm focus:border-primary focus:outline-none"
           />
-        )}
+        </CollapsePanel>
       </section>
 
       {/* Bottom Exercise Navigation */}
@@ -652,20 +791,21 @@ export default function ActiveSetHUD({
       </footer>
 
       {/* In-Workout Exercise List Drawer */}
-      {showQueueDrawer && (
-        <div
-          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-page-margin"
-          onClick={() => setShowQueueDrawer(false)}
-        >
-          <div
-            className="w-full max-w-md bg-surface-container border-t sm:border border-outline-variant rounded-t-xl sm:rounded-lg p-gutter-xl pb-safe max-h-[82vh] flex flex-col gap-gutter-md shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-gutter-sm">
-              <div className="flex items-center gap-gutter-sm">
-                <span className="material-symbols-outlined text-primary">format_list_numbered</span>
-                <div>
-                  <h3 className="font-headline text-headline-md text-on-surface">Exercise list</h3>
+      <AnimatedModal
+        isOpen={showQueueDrawer}
+        onClose={() => setShowQueueDrawer(false)}
+        variant="sheet"
+        zIndexClass="z-[70]"
+        maxWidthClass="max-w-md"
+        ariaLabelledBy="queue-drawer-title"
+      >
+        <div className="w-full bg-surface-container border-t sm:border border-outline-variant rounded-t-xl sm:rounded-lg p-gutter-xl pb-safe max-h-[82vh] flex flex-col gap-gutter-md shadow-2xl">
+          <div className="w-10 h-1 rounded-full bg-outline-variant mx-auto sm:hidden shrink-0" />
+          <div className="flex items-center justify-between gap-gutter-sm">
+            <div className="flex items-center gap-gutter-sm">
+              <span className="material-symbols-outlined text-primary">format_list_numbered</span>
+              <div>
+                <h3 id="queue-drawer-title" className="font-headline text-headline-md text-on-surface">Exercise list</h3>
                   <span className="font-body text-body-sm text-on-surface-variant tabular-nums">
                     {allCompletedSets.length}/{totalPrescribedSets} sets logged • Reorder or jump
                   </span>
@@ -696,8 +836,10 @@ export default function ActiveSetHUD({
                 const isActive = idx === currentExIndex;
 
                 return (
-                  <div
-                    key={`${ex.exercise_id}-${idx}`}
+                  <motion.div
+                    layout
+                    key={ex.exercise_id || `${idx}`}
+                    transition={{ layout: { type: 'spring', stiffness: 420, damping: 34 } }}
                     className={`flex items-center justify-between gap-gutter-sm p-gutter-md rounded-md border ${
                       isActive
                         ? 'bg-secondary-container/40 border-primary/50'
@@ -758,13 +900,12 @@ export default function ActiveSetHUD({
                         Do now
                       </button>
                     </div>
-                  </div>
+                  </motion.div>
                 );
               })}
             </div>
           </div>
-        </div>
-      )}
+      </AnimatedModal>
     </div>
   );
 }

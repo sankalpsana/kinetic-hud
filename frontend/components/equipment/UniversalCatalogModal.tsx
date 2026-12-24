@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { AnimatedModal } from '@/components/layout/MotionPrimitives';
 import type { EquipmentCategory, UserEquipment } from '@/types/workout';
 
 interface UniversalCatalogModalProps {
@@ -48,22 +49,18 @@ export default function UniversalCatalogModal({
     });
   }, [items, query, categoryFilter]);
 
-  if (!isOpen) return null;
-
   const trimmedQuery = query.trim();
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="universal-catalog-title"
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-page-margin pt-safe pb-safe bg-black/80 backdrop-blur-sm"
-      onClick={onClose}
+    <AnimatedModal
+      isOpen={isOpen}
+      onClose={onClose}
+      variant="sheet"
+      ariaLabelledBy="universal-catalog-title"
+      maxWidthClass="max-w-md"
+      zIndexClass="z-[60]"
     >
-      <div
-        className="w-full max-w-md bg-surface-container border-t sm:border border-outline-variant rounded-t-xl sm:rounded-lg shadow-2xl flex flex-col max-h-[88dvh] overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="w-full bg-surface-container border-t sm:border border-outline-variant rounded-t-xl sm:rounded-lg shadow-2xl flex flex-col max-h-[88dvh] overflow-hidden">
         <div className="p-gutter-lg border-b border-outline-variant bg-surface-container-low flex items-center justify-between gap-gutter-sm">
           <div className="flex items-center gap-gutter-sm min-w-0">
             <span className="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">
@@ -217,6 +214,6 @@ export default function UniversalCatalogModal({
           )}
         </div>
       </div>
-    </div>
+    </AnimatedModal>
   );
 }

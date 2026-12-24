@@ -6,6 +6,7 @@ import EquipmentCategorySection from '@/components/equipment/EquipmentCategorySe
 import EquipmentDetailModal from '@/components/equipment/EquipmentDetailModal';
 import MachineDisambiguateModal from '@/components/equipment/MachineDisambiguateModal';
 import UniversalCatalogModal from '@/components/equipment/UniversalCatalogModal';
+import { AnimatedModal } from '@/components/layout/MotionPrimitives';
 import { api } from '@/lib/api';
 import { useSupabaseAuth } from '@/lib/auth';
 import type { EquipmentCategory, MachineCandidate, UserEquipment } from '@/types/workout';
@@ -592,18 +593,15 @@ export default function EquipmentPage() {
       </main>
 
       {/* Custom Equipment Modal (Photo/Image Search + Manual Entry) */}
-      {showCustomModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="custom-equip-title"
-          className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-0 sm:p-page-margin pt-safe pb-safe bg-black/80 backdrop-blur-sm"
-          onClick={() => setShowCustomModal(false)}
-        >
-          <div
-            className="w-full max-w-md bg-surface-container border-t sm:border border-outline-variant rounded-t-xl sm:rounded-lg p-gutter-xl flex flex-col gap-gutter-lg shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <AnimatedModal
+        isOpen={showCustomModal}
+        onClose={() => setShowCustomModal(false)}
+        variant="sheet"
+        ariaLabelledBy="custom-equip-title"
+        maxWidthClass="max-w-md"
+        zIndexClass="z-[65]"
+      >
+        <div className="w-full bg-surface-container border-t sm:border border-outline-variant rounded-t-xl sm:rounded-lg p-gutter-xl flex flex-col gap-gutter-lg shadow-2xl">
             <div className="flex items-center justify-between gap-gutter-sm">
               <h2 id="custom-equip-title" className="font-headline text-headline-md text-on-surface">
                 Add custom equipment
@@ -712,8 +710,7 @@ export default function EquipmentPage() {
               </div>
             )}
           </div>
-        </div>
-      )}
+      </AnimatedModal>
 
       <UniversalCatalogModal
         key={`${showCatalogModal}-${searchQuery}`}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { AnimatedModal } from '@/components/layout/MotionPrimitives';
 import {
   EQUIPMENT_OPTIONS,
   MUSCLE_OPTIONS,
@@ -41,8 +42,6 @@ export default function AddExerciseModal({
   );
   const [autoGen, setAutoGen] = useState<boolean>(true);
 
-  if (!isOpen) return null;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || isCreating) return;
@@ -60,14 +59,10 @@ export default function AddExerciseModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
-    >
+    <AnimatedModal isOpen={isOpen} onClose={onClose} maxWidthClass="max-w-lg" zIndexClass="z-[70]">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-surface-container border border-outline-variant rounded-2xl p-5 flex flex-col gap-3.5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className="w-full max-h-[90vh] overflow-y-auto bg-surface-container border border-outline-variant rounded-2xl p-5 flex flex-col gap-3.5 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-headline text-headline-md text-on-surface">Add New Exercise</h2>
@@ -209,6 +204,6 @@ export default function AddExerciseModal({
           </button>
         </div>
       </form>
-    </div>
+    </AnimatedModal>
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { AnimatedModal } from '@/components/layout/MotionPrimitives';
 import type { MachineCandidate } from '@/types/workout';
 
 interface MachineDisambiguateModalProps {
@@ -21,15 +22,9 @@ export default function MachineDisambiguateModal({
   onSelect,
   onClose,
 }: MachineDisambiguateModalProps) {
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-[70] flex items-start sm:items-center justify-center p-page-margin pt-safe pb-safe bg-black/80 backdrop-blur-sm overflow-y-auto">
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="relative my-auto w-full max-w-md bg-surface-container border border-outline-variant rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)]"
-      >
+    <AnimatedModal isOpen={isOpen} onClose={onClose} maxWidthClass="max-w-md" zIndexClass="z-[70]">
+      <div className="relative w-full bg-surface-container border border-outline-variant rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)]">
         <div className="p-gutter-lg border-b border-outline-variant flex items-center justify-between bg-surface-container-low">
           <div className="flex items-center gap-gutter-sm min-w-0">
             <span className="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">
@@ -136,6 +131,6 @@ export default function MachineDisambiguateModal({
             ))}
         </div>
       </div>
-    </div>
+    </AnimatedModal>
   );
 }

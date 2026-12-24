@@ -119,12 +119,12 @@ export default function BodyCompProgressChart({
       {!embedded && (
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[#4edea3] text-[19px]">show_chart</span>
+            <span className="material-symbols-outlined text-primary text-[19px]">show_chart</span>
             <div>
-              <h2 className="font-headline text-[16px] font-semibold text-[#dfe2ef]">
+              <h2 className="font-headline text-[16px] font-semibold text-on-surface">
                 Body Composition Progress
               </h2>
-              <p className="font-metric text-[10px] text-[#86948a] uppercase">
+              <p className="font-metric text-[10px] text-on-surface-variant uppercase">
                 {scans.length} logged check-in{scans.length === 1 ? '' : 's'}
               </p>
             </div>
@@ -362,7 +362,7 @@ export default function BodyCompProgressChart({
   }
 
   return (
-    <section className="bg-[#181b25] rounded-xl p-4 border border-[#1F2937]">
+    <section className="bg-surface-container rounded-lg p-4 border border-outline-variant">
       {bodyContent}
     </section>
   );

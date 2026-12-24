@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { AnimatedModal } from '@/components/layout/MotionPrimitives';
 import { api } from '@/lib/api';
 import type { SplitPromptRule } from '@/types/workout';
 
@@ -43,19 +44,16 @@ export default function SplitPromptRulesModal({
     };
   }, [isOpen, rules]);
 
-  if (!isOpen) return null;
-
   const currentRule = rules?.[activeSplit];
 
   return (
-    <div
-      className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
+    <AnimatedModal
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-4xl"
+      zIndexClass="z-[70]"
     >
-      <div
-        className="w-full max-w-4xl max-h-[88vh] overflow-y-auto bg-surface-container border border-outline-variant rounded-2xl p-5 flex flex-col gap-4 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="w-full max-h-[88vh] overflow-y-auto bg-surface-container border border-outline-variant rounded-2xl p-5 flex flex-col gap-4 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="font-headline text-headline-md text-on-surface">
@@ -152,6 +150,6 @@ export default function SplitPromptRulesModal({
           </div>
         ) : null}
       </div>
-    </div>
+    </AnimatedModal>
   );
 }

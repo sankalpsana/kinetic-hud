@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { CollapsePanel } from '@/components/layout/MotionPrimitives';
 import type { PastSession } from '@/types/workout';
 
 interface HistoryTimelineProps {
@@ -52,11 +53,27 @@ export default function HistoryTimeline({
       </div>
 
       {isLoading ? (
-        <div className="py-16 flex flex-col items-center justify-center gap-gutter-sm">
-          <span className="w-8 h-8 border-2 border-primary-container border-t-transparent rounded-full animate-spin" />
-          <span className="font-body text-body-sm text-on-surface-variant">
-            Loading workout history...
-          </span>
+        <div className="flex flex-col gap-gutter-lg" aria-label="Loading workout history">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="rounded-lg bg-surface-container border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md"
+            >
+              <div className="flex flex-col gap-2">
+                <div className="h-3 w-24 rounded anim-shimmer" />
+                <div className="h-6 w-44 rounded anim-shimmer" />
+              </div>
+              <div className="grid grid-cols-3 gap-gutter-sm">
+                <div className="h-12 rounded-md anim-shimmer" />
+                <div className="h-12 rounded-md anim-shimmer" />
+                <div className="h-12 rounded-md anim-shimmer" />
+              </div>
+              <div className="flex flex-col gap-2">
+                <div className="h-4 w-full rounded anim-shimmer" />
+                <div className="h-4 w-3/4 rounded anim-shimmer" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : sessions.length === 0 ? (
         <div className="p-gutter-xl text-center bg-surface-container border border-outline-variant rounded-lg flex flex-col items-center gap-gutter-sm">
@@ -170,11 +187,11 @@ export default function HistoryTimeline({
                       {isNoteOpen ? 'expand_less' : 'expand_more'}
                     </span>
                   </button>
-                  {isNoteOpen && (
+                  <CollapsePanel isOpen={isNoteOpen}>
                     <p className="mt-gutter-xs font-body text-body-sm text-on-surface-variant leading-relaxed">
                       {session.coach_rationale}
                     </p>
-                  )}
+                  </CollapsePanel>
                 </div>
               )}
             </article>

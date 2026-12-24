@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { motion } from 'framer-motion';
 import ExerciseMediaVisual from './ExerciseMediaVisual';
+import { CollapsePanel } from '@/components/layout/MotionPrimitives';
 import type { CompletedSet, ExerciseItem } from '@/types/workout';
 
 interface StagingListProps {
@@ -86,7 +88,7 @@ export default function StagingList({
               </span>
             </button>
 
-            {showRationale && (
+            <CollapsePanel isOpen={showRationale}>
               <div className="mt-gutter-sm flex flex-col gap-gutter-xs">
                 {coachRationale && (
                   <p className="font-body text-body-sm text-on-surface-variant text-pretty leading-relaxed">
@@ -99,7 +101,7 @@ export default function StagingList({
                   </p>
                 )}
               </div>
-            )}
+            </CollapsePanel>
           </div>
         )}
       </article>
@@ -112,8 +114,16 @@ export default function StagingList({
           const isCurrent = idx === currentExIndex;
 
           return (
-            <article
-              key={`${ex.exercise_id}-${idx}`}
+            <motion.article
+              layout
+              key={ex.exercise_id || `${idx}`}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{
+                layout: { type: 'spring', stiffness: 420, damping: 34 },
+                opacity: { duration: 0.2, delay: Math.min(idx * 0.04, 0.24) },
+                y: { duration: 0.22, delay: Math.min(idx * 0.04, 0.24), ease: [0.2, 0, 0, 1] },
+              }}
               className={`rounded-lg bg-surface-container border overflow-hidden flex flex-col ${
                 isCurrent && hasMidSessionProgress
                   ? 'border-primary/60'
@@ -231,7 +241,7 @@ export default function StagingList({
                   </p>
                 )}
               </div>
-            </article>
+            </motion.article>
           );
         })}
       </div>
