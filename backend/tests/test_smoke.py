@@ -2113,6 +2113,137 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertEqual(c_dis.status_code, 200)
         self.assertEqual(c_dis.json()["gif_generation_status"], "disabled")
 
+    def test_movement_family_normalization_and_dedup_guardrails(self):
+        import asyncio
+        from unittest.mock import patch
+        from schemas.routine import RoutineGenerateRequest
+        from services.coach_ai import generate_personalized_routine
+        from services.plan_translator import VALID_MOVEMENT_FAMILIES, _normalize_movement_family
+
+        # 1. Normalization checks
+        cases = [
+            ("Seated Leg Curl", "Hamstrings", "Isolation", "LEGS", "knee_flexion"),
+            ("Lying Leg Curl", "Hamstrings", "Isolation", "LEGS", "knee_flexion"),
+            ("Nordic Hamstring Curl", "Hamstrings", "Isolation", "LEGS", "knee_flexion"),
+            ("Dumbbell Romanian Deadlift", "Hamstrings", "Hinge", "LEGS", "hip_hinge"),
+            ("BB RDL", "Hamstrings", "Hinge", "LEGS", "hip_hinge"),
+            ("Machine Leg Extension", "Quadriceps", "Isolation", "LEGS", "knee_extension"),
+            ("Hip Thrust", "Glutes", "Hinge", "LEGS", "hip_thrust"),
+            ("Cable Hip Adductor", "Adductors", "Isolation", "LEGS", "hip_adduction"),
+            ("Overhead Dual Cable Triceps Extension", "Triceps", "Isolation", "PUSH", "triceps_overhead"),
+            ("Dual Cable Pushdown", "Triceps", "Isolation", "PUSH", "triceps_pushdown"),
+            ("DB Hammer Curl", "Biceps", "Bicep Curl", "PULL", "biceps_neutral"),
+            ("Bayesian Cable Curl", "Biceps", "Bicep Curl", "PULL", "biceps_lengthened"),
+        ]
+        for name, muscle, pattern, split, expected in cases:
+            fam = _normalize_movement_family("", pattern=pattern, muscle=muscle, query=name, split_hint=split)
+            self.assertEqual(fam, expected, f"Expected {expected} for {name}, got {fam}")
+            self.assertIn(fam, VALID_MOVEMENT_FAMILIES)
+
+        # 2. Adversarial Gemini mock returning duplicate pairs -> guardrail drops duplicates & backfills distinct families
+        full_legs_db = [
+            {"id": "l1", "canonical_name": "Seated Leg Curl", "primary_muscle": "Hamstrings", "movement_pattern": "Knee Flexion", "movement_family": "knee_flexion", "equipment_tag": "leg_extension_curl", "primary_split": "LEGS", "split_rotation": "A", "stability_tier": "S"},
+            {"id": "l2", "canonical_name": "Lying Leg Curl", "primary_muscle": "Hamstrings", "movement_pattern": "Knee Flexion", "movement_family": "knee_flexion", "equipment_tag": "leg_extension_curl", "primary_split": "LEGS", "split_rotation": "B", "stability_tier": "S"},
+            {"id": "l3", "canonical_name": "Dumbbell Romanian Deadlift", "primary_muscle": "Hamstrings", "movement_pattern": "Hinge", "movement_family": "hip_hinge", "equipment_tag": "dumbbells", "primary_split": "LEGS", "split_rotation": "A", "stability_tier": "A"},
+            {"id": "l4", "canonical_name": "Barbell Romanian Deadlift (RDL)", "primary_muscle": "Hamstrings", "movement_pattern": "Hinge", "movement_family": "hip_hinge", "equipment_tag": "barbell", "primary_split": "LEGS", "split_rotation": "B", "stability_tier": "A"},
+            {"id": "l5", "canonical_name": "Machine Hack Squat", "primary_muscle": "Quadriceps", "movement_pattern": "Squat", "movement_family": "quad_compound", "equipment_tag": "hack_squat", "primary_split": "LEGS", "split_rotation": "A", "stability_tier": "S"},
+            {"id": "l6", "canonical_name": "Machine Leg Extension", "primary_muscle": "Quadriceps", "movement_pattern": "Knee Extension", "movement_family": "knee_extension", "equipment_tag": "leg_extension_curl", "primary_split": "LEGS", "split_rotation": "A", "stability_tier": "S"},
+            {"id": "l7", "canonical_name": "Standing Calf Raise", "primary_muscle": "Calves", "movement_pattern": "Calf Raise", "movement_family": "calf_raise", "equipment_tag": "machine", "primary_split": "LEGS", "split_rotation": "A", "stability_tier": "S"},
+            {"id": "l8", "canonical_name": "Seated Calf Raise", "primary_muscle": "Calves", "movement_pattern": "Calf Raise", "movement_family": "calf_raise", "equipment_tag": "machine", "primary_split": "LEGS", "split_rotation": "B", "stability_tier": "S"},
+            {"id": "l9", "canonical_name": "Machine Hip Adductor", "primary_muscle": "Adductors", "movement_pattern": "Hip Adduction", "movement_family": "hip_adduction", "equipment_tag": "machine", "primary_split": "LEGS", "split_rotation": "A", "stability_tier": "S"},
+            {"id": "l10", "canonical_name": "Cable Crunch", "primary_muscle": "Abs", "movement_pattern": "Core", "movement_family": "core", "equipment_tag": "cable_row", "primary_split": "LEGS", "split_rotation": "A", "stability_tier": "S"},
+        ]
+
+        captured_prompts = []
+
+        class DupGeminiResp:
+            text = (
+                '{"split_name":"Legs Day A","focus_subtitle":"Quads","coach_rationale":"Ok","adjustment_summary":"Ok",'
+                '"exercises":['
+                '{"name":"Seated Leg Curl","primary_muscle":"Hamstrings","equipment_tag":"leg_extension_curl","sets":3,"target_reps":"8-10","target_weight_kg":40,"rest_seconds":90},'
+                '{"name":"Lying Leg Curl","primary_muscle":"Hamstrings","equipment_tag":"leg_extension_curl","sets":3,"target_reps":"8-10","target_weight_kg":35,"rest_seconds":90},'
+                '{"name":"Dumbbell Romanian Deadlift","primary_muscle":"Hamstrings","equipment_tag":"dumbbells","sets":3,"target_reps":"8-10","target_weight_kg":60,"rest_seconds":120},'
+                '{"name":"Barbell Romanian Deadlift (RDL)","primary_muscle":"Hamstrings","equipment_tag":"barbell","sets":3,"target_reps":"8-10","target_weight_kg":80,"rest_seconds":150}'
+                ']}'
+            )
+
+        class DupModels:
+            def generate_content(self, model, contents, config):
+                captured_prompts.append(contents)
+                return DupGeminiResp()
+
+        class DupGemini:
+            models = DupModels()
+
+        def fake_table_legs(name: str):
+            tbl = MagicMock()
+            if name == "user_profiles":
+                tbl.select.return_value.eq.return_value.maybe_single.return_value.execute.return_value.data = {"user_id": "u1"}
+            elif name == "user_equipment":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = [
+                    {"equipment_tag": t, "is_available": True}
+                    for t in ["leg_extension_curl", "dumbbells", "barbell", "hack_squat", "machine", "cable_row"]
+                ]
+            elif name == "workout_sessions":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "body_scans":
+                tbl.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value.data = []
+            elif name == "user_exercise_weights":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = []
+            elif name == "exercises":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = full_legs_db
+                tbl.select.return_value.execute.return_value.data = full_legs_db
+            elif name == "exercise_aliases":
+                tbl.select.return_value.execute.return_value.data = []
+            return tbl
+
+        mock_sb = MagicMock()
+        mock_sb.table.side_effect = fake_table_legs
+
+        req_60 = RoutineGenerateRequest(time_minutes=60, energy_score=4, split_type="LEGS_A")
+        with patch("services.coach_ai.has_gemini_key", return_value=True), patch(
+            "services.coach_ai.get_gemini_client", return_value=DupGemini()
+        ):
+            res_60 = asyncio.run(generate_personalized_routine(mock_sb, "u1", req_60))
+
+        families_60 = [ex.movement_family for ex in res_60.exercises]
+        self.assertEqual(len(families_60), len(set(families_60)), f"Duplicate families found: {families_60}")
+        self.assertEqual(families_60.count("knee_flexion"), 1)
+        self.assertEqual(families_60.count("hip_hinge"), 1)
+
+        # 3. De-anchored prompt check: sequencing rules must reference families, not hardcoded movement names
+        rules_section = captured_prompts[0].split("5. JEFF NIPPARD SEQUENCING & JOINT-PREP RULES")[1].split("6. KNOWN CANONICAL")[0]
+        self.assertIn("knee_flexion", rules_section)
+        self.assertNotIn("Seated Leg Curl", rules_section)
+        self.assertNotIn("Hack Squat", rules_section)
+        self.assertNotIn("Bayesian Cable Curl", rules_section)
+
+        # 4. Fallback mode across all durations has zero duplicate knee_flexion or hip_hinge
+        for mins in (30, 45, 60, 75):
+            req_fb = RoutineGenerateRequest(time_minutes=mins, energy_score=4, split_type="LEGS_A")
+            with patch("services.coach_ai.has_gemini_key", return_value=False):
+                res_fb = asyncio.run(generate_personalized_routine(mock_sb, "u1", req_fb))
+            fams = [ex.movement_family for ex in res_fb.exercises]
+            self.assertLessEqual(fams.count("knee_flexion"), 1)
+            self.assertLessEqual(fams.count("hip_hinge"), 1)
+
+        # 5. Thin-inventory fallback bumps +1 set before adding backup variant & notes it in adjustment_summary
+        thin_legs_db = [full_legs_db[0], full_legs_db[1], full_legs_db[5]]  # 2 knee_flexion + 1 knee_extension
+        def fake_table_thin(name: str):
+            tbl = fake_table_legs(name)
+            if name == "exercises":
+                tbl.select.return_value.eq.return_value.execute.return_value.data = thin_legs_db
+                tbl.select.return_value.execute.return_value.data = thin_legs_db
+            return tbl
+
+        mock_sb_thin = MagicMock()
+        mock_sb_thin.table.side_effect = fake_table_thin
+        req_thin = RoutineGenerateRequest(time_minutes=45, energy_score=4, split_type="LEGS_A")
+        with patch("services.coach_ai.has_gemini_key", return_value=False):
+            res_thin = asyncio.run(generate_personalized_routine(mock_sb_thin, "u1", req_thin))
+        self.assertGreaterEqual(len(res_thin.exercises), 2)
+        self.assertIn("+1 set", res_thin.adjustment_summary)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

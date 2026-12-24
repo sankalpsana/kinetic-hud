@@ -76,6 +76,7 @@ class AdminExerciseCreateRequest(BaseModel):
     canonical_name: str = Field(..., min_length=2, max_length=120)
     primary_muscle: str = Field(default="Chest", max_length=60)
     movement_pattern: str = Field(default="Horizontal Press", max_length=60)
+    movement_family: Optional[str] = Field(default=None, max_length=40)
     equipment_tag: str = Field(default="machine", max_length=64)
     primary_split: str = Field(default="PUSH", max_length=10)
     split_rotation: str = Field(default="A", max_length=4)

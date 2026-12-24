@@ -42,7 +42,13 @@ VALID_PATTERNS = {
     "Horizontal Pull",
     "Squat",
     "Hinge",
+    "Hip Thrust",
     "Lunge",
+    "Knee Flexion",
+    "Knee Extension",
+    "Hip Adduction",
+    "Triceps Extension",
+    "Triceps Pushdown",
     "Isolation",
     "Lateral Raise",
     "Face Pull",
@@ -51,6 +57,33 @@ VALID_PATTERNS = {
     "Shrug",
     "Calf Raise",
     "Core",
+}
+VALID_MOVEMENT_FAMILIES = {
+    # LEGS
+    "knee_flexion",
+    "quad_compound",
+    "hip_hinge",
+    "hip_thrust",
+    "knee_extension",
+    "unilateral_leg",
+    "calf_raise",
+    "hip_adduction",
+    "core",
+    # PUSH
+    "incline_press",
+    "flat_press",
+    "chest_fly",
+    "vertical_press",
+    "lateral_raise",
+    "triceps_overhead",
+    "triceps_pushdown",
+    # PULL
+    "vertical_pull",
+    "horizontal_row",
+    "biceps_lengthened",
+    "biceps_neutral",
+    "rear_delt",
+    "trap_shrug",
 }
 VALID_SVG_TAGS = {
     "quads",
@@ -241,6 +274,18 @@ def _normalize_movement_pattern(raw: Any, query: str = "", muscle: str = "") -> 
         return "Vertical Press" if "shoulder" in muscle.lower() else "Horizontal Press"
 
     q = (query or "").lower()
+    if any(k in q for k in ("leg curl", "nordic")):
+        return "Knee Flexion"
+    if "leg extension" in q:
+        return "Knee Extension"
+    if any(k in q for k in ("hip thrust", "glute bridge")):
+        return "Hip Thrust"
+    if "adductor" in q or "hip adduction" in q:
+        return "Hip Adduction"
+    if any(k in q for k in ("pushdown", "pressdown")):
+        return "Triceps Pushdown"
+    if "tricep" in q or ("overhead" in q and "extension" in q) or "skull" in q:
+        return "Triceps Extension"
     if any(k in q for k in ("pulldown", "pull-down", "pull down", "pullup", "pull-up", "chinup")):
         return "Vertical Pull"
     if any(k in q for k in ("row",)):
@@ -251,25 +296,104 @@ def _normalize_movement_pattern(raw: Any, query: str = "", muscle: str = "") -> 
         return "Vertical Press"
     if any(k in q for k in ("press", "dip")):
         return "Horizontal Press"
-    if "squat" in q or "leg press" in q:
+    if "squat" in q or "leg press" in q or "pendulum" in q:
         return "Squat"
-    if any(k in q for k in ("rdl", "deadlift", "thrust")):
+    if any(k in q for k in ("rdl", "deadlift", "good morning", "stiff")):
         return "Hinge"
-    if any(k in q for k in ("lunge", "split squat")):
+    if any(k in q for k in ("lunge", "split squat", "step")):
         return "Lunge"
     if "lateral raise" in q:
         return "Lateral Raise"
     if "face pull" in q:
         return "Face Pull"
     if "curl" in q:
-        return "Bicep Curl" if "bicep" in muscle.lower() else "Isolation"
+        return "Bicep Curl" if "bicep" in muscle.lower() else ("Knee Flexion" if "hamstring" in muscle.lower() else "Isolation")
     if "shrug" in q:
         return "Shrug"
     if "calf" in q:
         return "Calf Raise"
-    if any(k in q for k in ("crunch", "leg raise", "ab ")):
+    if any(k in q for k in ("crunch", "leg raise", "ab ", "plank")):
         return "Core"
     return "Isolation"
+
+
+def _normalize_movement_family(
+    raw: Any,
+    pattern: str = "",
+    muscle: str = "",
+    query: str = "",
+    split_hint: str = "",
+) -> str:
+    """Resolve an exercise to a canonical movement_family key for deduplication & slot selection."""
+    s = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if s in VALID_MOVEMENT_FAMILIES:
+        return s
+
+    q = (query or "").lower()
+    p = (pattern or "").lower()
+    m = (muscle or "").lower()
+    sp = (split_hint or "").upper()
+
+    # Specific name / pattern checks (order matters: specific before broad)
+    if any(k in q for k in ("leg curl", "nordic")) or "knee flexion" in p or ("hamstring" in m and "curl" in q):
+        return "knee_flexion"
+    if "leg extension" in q or "knee extension" in p:
+        return "knee_extension"
+    if any(k in q for k in ("hip thrust", "glute bridge")) or "hip thrust" in p:
+        return "hip_thrust"
+    if any(k in q for k in ("rdl", "romanian", "good morning", "stiff")) or (
+        "hinge" in p and "thrust" not in q and "bridge" not in q
+    ):
+        return "hip_hinge"
+    if any(k in q for k in ("bulgarian", "split squat", "lunge", "step-up", "step up")) or "lunge" in p:
+        return "unilateral_leg"
+    if "adductor" in q or "adductor" in m or "adduction" in p:
+        return "hip_adduction"
+    if "calf" in q or "calves" in m or "calf" in p or "plantar" in p:
+        return "calf_raise"
+    if any(k in q for k in ("crunch", "leg raise", "ab ", "plank", "hollow")) or "abs" in m or "core" in p:
+        return "core"
+    if any(k in q for k in ("squat", "leg press", "pendulum")) or "squat" in p:
+        return "quad_compound"
+
+    if any(k in q for k in ("reverse pec", "face pull", "rear delt")) or "rear delt" in m or "face pull" in p:
+        return "rear_delt"
+    if "shrug" in q or "shrug" in p or "trap" in m:
+        return "trap_shrug"
+    if "hammer" in q and ("curl" in q or "bicep" in m or "brachialis" in m):
+        return "biceps_neutral"
+    if "curl" in q or "bicep" in m or "bicep curl" in p:
+        return "biceps_lengthened"
+    if any(k in q for k in ("pulldown", "pull-down", "pull down", "pull-up", "pull up", "chin-up", "chin up")) or "vertical pull" in p:
+        return "vertical_pull"
+    if "row" in q or "horizontal pull" in p:
+        return "horizontal_row"
+
+    if "lateral raise" in q or "lateral raise" in p:
+        return "lateral_raise"
+    if any(k in q for k in ("fly", "flye", "pec deck")) or "fly" in p:
+        return "chest_fly" if ("chest" in m or "pec" in q or sp == "PUSH") else "rear_delt"
+    if any(k in q for k in ("pushdown", "pressdown")) or "pushdown" in p:
+        return "triceps_pushdown"
+    if ("overhead" in q and ("tricep" in q or "extension" in q)) or "skull" in q or "triceps extension" in p or "tricep" in m:
+        return "triceps_overhead"
+    if (any(k in q for k in ("shoulder press", "overhead press", "military press")) or "vertical press" in p) and "chest" not in m:
+        return "vertical_press"
+    if "incline" in q or "incline press" in p:
+        return "incline_press"
+    if any(k in q for k in ("bench", "chest press", "dip", "push-up", "push up")) or "horizontal press" in p:
+        return "flat_press"
+
+    # Split-aware fallback
+    if sp == "LEGS":
+        if "hamstring" in m:
+            return "hip_hinge"
+        if "glute" in m:
+            return "hip_thrust"
+        return "quad_compound"
+    if sp == "PUSH":
+        return "flat_press"
+    return "horizontal_row"
 
 
 def _normalize_svg_tag(raw: Any, primary_muscle: str) -> str:
@@ -405,11 +529,13 @@ async def _synthesize_exercise_metadata(
     safe_rotation = _safe_choice(rotation_hint.upper(), VALID_ROTATIONS, "A")
     default_muscle = _normalize_primary_muscle(primary_muscle_hint, query=query, split_hint=safe_split)
     default_pattern = _normalize_movement_pattern("", query=query, muscle=default_muscle)
+    default_family = _normalize_movement_family("", pattern=default_pattern, muscle=default_muscle, query=query, split_hint=safe_split)
     default_equipment = normalize_equipment_tag(equipment_hint) or "machine"
     default_meta = {
         "canonical_name": title_name,
         "primary_muscle": default_muscle,
         "movement_pattern": default_pattern,
+        "movement_family": default_family,
         "equipment_tag": default_equipment,
         "primary_split": safe_split,
         "split_rotation": safe_rotation,
@@ -434,7 +560,8 @@ Return strict JSON with these exact keys:
 {{
   "canonical_name": "Clean standardized title case name",
   "primary_muscle": "EXACTLY one of: Chest, Upper Chest, Lats, Upper Back, Traps, Shoulders, Rear Delts, Biceps, Triceps, Quadriceps, Hamstrings, Glutes, Adductors, Calves, Abs",
-  "movement_pattern": "EXACTLY one of: Horizontal Press, Vertical Press, Incline Press, Chest Fly, Vertical Pull, Horizontal Pull, Squat, Hinge, Lunge, Isolation, Lateral Raise, Face Pull, Fly, Bicep Curl, Shrug, Calf Raise, Core",
+  "movement_pattern": "EXACTLY one of: Horizontal Press, Vertical Press, Incline Press, Chest Fly, Vertical Pull, Horizontal Pull, Squat, Hinge, Hip Thrust, Lunge, Knee Flexion, Knee Extension, Hip Adduction, Triceps Extension, Triceps Pushdown, Isolation, Lateral Raise, Face Pull, Fly, Bicep Curl, Shrug, Calf Raise, Core",
+  "movement_family": "EXACTLY one of: knee_flexion, quad_compound, hip_hinge, hip_thrust, knee_extension, unilateral_leg, calf_raise, hip_adduction, core, incline_press, flat_press, chest_fly, vertical_press, lateral_raise, triceps_overhead, triceps_pushdown, vertical_pull, horizontal_row, biceps_lengthened, biceps_neutral, rear_delt, trap_shrug",
   "equipment_tag": "snake_case tag e.g. barbell, dumbbells, squat_rack, adjustable_bench, cable_crossover, lat_pulldown, cable_row, hack_squat, leg_press, leg_extension_curl, machine, bodyweight",
   "primary_split": "PUSH or PULL or LEGS",
   "split_rotation": "A or B",
@@ -475,13 +602,22 @@ Return strict JSON with these exact keys:
             query=str(data.get("canonical_name") or query),
             muscle=norm_muscle,
         )
+        norm_split = _safe_choice(str(data.get("primary_split", "")).upper(), VALID_SPLITS, default_meta["primary_split"])
+        norm_family = _normalize_movement_family(
+            data.get("movement_family"),
+            pattern=norm_pattern,
+            muscle=norm_muscle,
+            query=str(data.get("canonical_name") or query),
+            split_hint=norm_split,
+        )
         norm_eq = normalize_equipment_tag(str(data.get("equipment_tag") or default_meta["equipment_tag"])) or default_meta["equipment_tag"]
         return {
             "canonical_name": str(data.get("canonical_name") or title_name).strip(),
             "primary_muscle": norm_muscle,
             "movement_pattern": norm_pattern,
+            "movement_family": norm_family,
             "equipment_tag": norm_eq,
-            "primary_split": _safe_choice(str(data.get("primary_split", "")).upper(), VALID_SPLITS, default_meta["primary_split"]),
+            "primary_split": norm_split,
             "split_rotation": _safe_choice(str(data.get("split_rotation", "")).upper(), VALID_ROTATIONS, default_meta["split_rotation"]),
             "target_division": str(data.get("target_division") or default_meta["target_division"]).strip().lower(),
             "resistance_profile": _safe_choice(str(data.get("resistance_profile", "")).lower(), VALID_PROFILES, "lengthened"),
@@ -690,11 +826,24 @@ async def translate_planned_exercises(
             else:
                 suggested_weight = 15.0
 
+        resolved_pattern = str(ex_row.get("movement_pattern") or "Hypertrophy")
+        resolved_muscle = str(ex_row.get("primary_muscle") or item.get("primary_muscle") or "Prime Movers")
+        resolved_name = str(ex_row.get("canonical_name") or raw_name)
+        resolved_split = str(ex_row.get("primary_split") or split_hint)
+        resolved_family = _normalize_movement_family(
+            ex_row.get("movement_family"),
+            pattern=resolved_pattern,
+            muscle=resolved_muscle,
+            query=resolved_name,
+            split_hint=resolved_split,
+        )
+
         return PrescribedExercise(
             exercise_id=eid,
-            name=str(ex_row.get("canonical_name") or raw_name),
-            primary_muscle=str(ex_row.get("primary_muscle") or item.get("primary_muscle") or "Prime Movers"),
-            movement_pattern=str(ex_row.get("movement_pattern") or "Hypertrophy"),
+            name=resolved_name,
+            primary_muscle=resolved_muscle,
+            movement_pattern=resolved_pattern,
+            movement_family=resolved_family,
             equipment_tag=str(ex_row.get("equipment_tag") or item.get("equipment_tag") or "machine"),
             joint_stress_flags=ex_row.get("joint_stress_flags") or [],
             gif_url=str(ex_row.get("gif_url") or ""),
@@ -925,6 +1074,20 @@ Return strict JSON:
         alias_map=alias_map,
     )
 
+    dup_families: List[str] = []
+    seen_fams: set[str] = set()
+    for ex in prescribed:
+        fam = (ex.movement_family or "").strip()
+        if fam and fam in seen_fams and fam not in dup_families:
+            dup_families.append(fam)
+        elif fam:
+            seen_fams.add(fam)
+
+    summary = f"Translated {len(prescribed)} movements via Match-or-Create visual pipeline."
+    if dup_families:
+        human_fams = ", ".join(f.replace("_", " ") for f in dup_families)
+        summary += f" Overlap note: multiple exercises target {human_fams}."
+
     return RoutineGenerateResponse(
         split_type=f"{primary_split}_{rotation}",
         split_name=str(parsed_plan.get("split_name") or "Translated Workout Plan"),
@@ -932,7 +1095,7 @@ Return strict JSON:
         estimated_duration_min=time_minutes or 60,
         energy_score=energy_score or 4,
         energy_mode=f"Custom Plan Execution ({len(prescribed)} exercises)",
-        adjustment_summary=f"Translated {len(prescribed)} movements via Match-or-Create visual pipeline.",
+        adjustment_summary=summary,
         coach_rationale=str(parsed_plan.get("coach_rationale") or ""),
         raw_plan_text=plan_text,
         exercises=prescribed,

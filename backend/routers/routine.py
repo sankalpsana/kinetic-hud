@@ -58,7 +58,7 @@ def list_exercises(user: AuthenticatedUser = Depends(get_current_user)):
     supabase = get_supabase()
     res = (
         supabase.table("exercises")
-        .select("id, canonical_name, primary_muscle, movement_pattern, equipment_tag, verification_status")
+        .select("id, canonical_name, primary_muscle, movement_pattern, movement_family, equipment_tag, verification_status")
         .order("canonical_name")
         .execute()
     )

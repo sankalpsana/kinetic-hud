@@ -643,6 +643,7 @@ function WorkoutContent() {
           name: swapMatchResult.canonical_name,
           primary_muscle: matchEx.primary_muscle || target.primary_muscle,
           movement_pattern: matchEx.movement_pattern || target.movement_pattern,
+          movement_family: matchEx.movement_family || undefined,
           equipment_tag: matchEx.equipment_tag || target.equipment_tag,
           joint_stress_flags: matchEx.joint_stress_flags || target.joint_stress_flags,
           video_url: matchEx.video_url || matchEx.gif_url || '',
@@ -872,6 +873,17 @@ function WorkoutContent() {
         swapQuery={swapQuery}
         isMatching={isMatching}
         matchResult={swapMatchResult}
+        duplicateWarning={(() => {
+          const matchedFamily = String(
+            (swapMatchResult?.exercise as Record<string, unknown> | undefined)?.movement_family || ''
+          ).trim();
+          if (!matchedFamily) return null;
+          const clash = exercises.find(
+            (ex, idx) => idx !== swapTargetIndex && ex.movement_family === matchedFamily
+          );
+          if (!clash) return null;
+          return `Same movement pattern as ${clash.name} (${matchedFamily.replace(/_/g, ' ')}). You can still confirm if intentional.`;
+        })()}
         onQueryChange={setSwapQuery}
         onSearch={handleSearchSwap}
         onApply={handleApplySwap}

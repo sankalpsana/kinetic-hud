@@ -17,6 +17,7 @@ from services.equipment_service import normalize_equipment_tag
 from services.plan_translator import (
     VALID_ROTATIONS,
     VALID_SPLITS,
+    _normalize_movement_family,
     _normalize_movement_pattern,
     _normalize_primary_muscle,
     _normalize_svg_tag,
@@ -268,6 +269,13 @@ def create_exercise(
     safe_rotation = _safe_choice(req.split_rotation.upper(), VALID_ROTATIONS, "A")
     norm_muscle = _normalize_primary_muscle(req.primary_muscle, query=req.canonical_name, split_hint=safe_split)
     norm_pattern = _normalize_movement_pattern(req.movement_pattern, query=req.canonical_name, muscle=norm_muscle)
+    norm_family = _normalize_movement_family(
+        req.movement_family,
+        pattern=norm_pattern,
+        muscle=norm_muscle,
+        query=req.canonical_name,
+        split_hint=safe_split,
+    )
     norm_eq = normalize_equipment_tag(req.equipment_tag) or "machine"
     svg_tag = _normalize_svg_tag("", norm_muscle)
 
@@ -275,6 +283,7 @@ def create_exercise(
         "canonical_name": req.canonical_name.strip(),
         "primary_muscle": norm_muscle,
         "movement_pattern": norm_pattern,
+        "movement_family": norm_family,
         "equipment_tag": norm_eq,
         "primary_split": safe_split,
         "split_rotation": safe_rotation,

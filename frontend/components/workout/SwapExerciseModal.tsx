@@ -12,6 +12,7 @@ interface SwapExerciseModalProps {
   swapQuery: string;
   isMatching: boolean;
   matchResult: SwapMatchResult | null;
+  duplicateWarning?: string | null;
   onQueryChange: (val: string) => void;
   onSearch: () => void;
   onApply: () => void;
@@ -23,6 +24,7 @@ export default function SwapExerciseModal({
   swapQuery,
   isMatching,
   matchResult,
+  duplicateWarning = null,
   onQueryChange,
   onSearch,
   onApply,
@@ -89,6 +91,14 @@ export default function SwapExerciseModal({
                 Ready
               </span>
             </div>
+            {duplicateWarning && (
+              <div className="flex items-start gap-2 rounded-md border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-2.5 py-2 text-[11px] text-[#fde68a] leading-snug">
+                <span className="material-symbols-outlined text-[15px] text-[#f59e0b] shrink-0 mt-0.5" aria-hidden="true">
+                  warning
+                </span>
+                <span>{duplicateWarning}</span>
+              </div>
+            )}
             {matchResult.source === 'ai_synthesized' && (
               <span className="font-body text-body-sm text-tertiary">
                 Added new exercise with a matched form demo

@@ -296,6 +296,27 @@ def fetch_user_exercise_weights_map(supabase: Client, user_id: str) -> Dict[str,
     return weight_map
 
 
+def fetch_user_last_performed_map(supabase: Client, user_id: str) -> Dict[str, str]:
+    """Return {exercise_id: last_performed_at_iso} from user_exercise_weights for variety tie-breaking."""
+    performed_map: Dict[str, str] = {}
+    try:
+        res = (
+            supabase.table("user_exercise_weights")
+            .select("exercise_id, last_performed_at")
+            .eq("user_id", user_id)
+            .execute()
+        )
+        rows = res.data if isinstance(res.data, list) else []
+        for row in rows:
+            eid = str(row.get("exercise_id") or "")
+            ts = row.get("last_performed_at")
+            if eid and ts:
+                performed_map[eid] = str(ts)
+    except Exception as exc:
+        print(f"user_exercise_weights last_performed fetch note for {user_id}: {exc}")
+    return performed_map
+
+
 def _recommended_weight_from_verdict(
     verdict: ProgressionVerdict,
     fallback_weight: float,

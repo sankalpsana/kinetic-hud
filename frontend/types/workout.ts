@@ -176,6 +176,7 @@ export interface ExerciseItem {
   name: string;
   primary_muscle: string;
   movement_pattern: string;
+  movement_family?: string;
   equipment_tag: string;
   joint_stress_flags?: string[];
   gif_url?: string;
@@ -333,6 +334,7 @@ export interface AdminQueuedExercise {
   canonical_name: string;
   primary_muscle: string;
   movement_pattern: string;
+  movement_family?: string;
   equipment_tag: string;
   primary_split?: string;
   split_rotation?: string;

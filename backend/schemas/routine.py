@@ -46,6 +46,7 @@ class PrescribedExercise(BaseModel):
     name: str
     primary_muscle: str
     movement_pattern: str
+    movement_family: Optional[str] = None
     equipment_tag: str
     joint_stress_flags: List[str] = Field(default_factory=list)
     gif_url: str = ""
